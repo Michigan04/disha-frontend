@@ -30,7 +30,11 @@ def user_out(db: Session, u: m.User) -> dict:
 
 
 def _sign_in(db: Session, email: str, password: str, request: Request) -> dict:
-    user = db.scalar(select(m.User).where(func.lower(m.User.email) == email.strip().lower()))
+    try:
+        email = schemas.normalize_email(email)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    user = db.scalar(select(m.User).where(func.lower(m.User.email) == email))
     if user is None or not verify_password(password, user.password_hash):
         raise HTTPException(401, "That email and password do not match an account.")
     if not user.is_active:
