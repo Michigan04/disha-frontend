@@ -429,12 +429,36 @@ class InterventionHistory(Base):
 
 # ---------- Notifications ----------
 
+class ChatConversation(Base):
+    """Short-lived conversation state; retained to resume chats and review escalations."""
+    __tablename__ = "chat_conversations"
+    __table_args__ = (
+        Index("ix_chat_conversations_user_updated", "user_id", "updated_at"),
+        Index("ix_chat_conversations_student_updated", "student_id", "updated_at"),
+        Index("ix_chat_conversations_expires_at", "expires_at"),
+    )
+    id: Mapped[uuid.UUID] = UUID_PK()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    student_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("students.id"))
+    messages: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+    escalation_status: Mapped[str | None] = mapped_column(String(16))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(TZ)
+    created_at: Mapped[datetime] = mapped_column(TZ, default=now_tz)
+    updated_at: Mapped[datetime] = mapped_column(TZ, default=now_tz, onupdate=now_tz)
+    expires_at: Mapped[datetime] = mapped_column(TZ)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (Index("ix_notifications_user_created", "user_id", "created_at"), Index("ix_notifications_dedupe_key", "dedupe_key", postgresql_using="hash"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     student_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("students.id"))
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_conversations.id", ondelete="SET NULL")
+    )
     notification_type: Mapped[NotificationType] = mapped_column(pg_enum(NotificationType, "notification_type"))
     title: Mapped[str] = mapped_column(String(255))
     message: Mapped[str] = mapped_column(Text)
@@ -456,6 +480,16 @@ class NotificationDelivery(Base):
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     sent_at: Mapped[datetime | None] = mapped_column(TZ)
     error_message: Mapped[str | None] = mapped_column(Text)
+
+
+class ChatSupportSignal(Base):
+    """Privacy-minimal support signal; chat text is never persisted here."""
+    __tablename__ = "chat_support_signals"
+    __table_args__ = (Index("ix_chat_support_signals_student_time", "student_id", "detected_at"),)
+    id: Mapped[uuid.UUID] = UUID_PK()
+    student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
+    signal_type: Mapped[str] = mapped_column(String(24))
+    detected_at: Mapped[datetime] = mapped_column(TZ, default=now_tz)
 
 
 # ---------- Administration ----------
