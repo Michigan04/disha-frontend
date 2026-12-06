@@ -1,43 +1,150 @@
-"""Ask Disha. Passes the question to a local model through Ollama, which is told to
-reply in the JSON schema the frontend sends. When no model is configured, or the
-administrator has switched the language model off, this answers 503 and the app
-falls back to its built-in rule-based replies."""
-import json
+"""Ask Disha through a grounded LangGraph workflow and the configured Ollama model."""
+import uuid
 
-import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from .. import models as m
 from .. import schemas
 from ..config import get_settings
 from ..database import get_db
-from ..deps import current_user
+from ..deps import current_user, oauth2
 from ..services import records
+from ..services.chat_support import (
+    chat_conversation_out,
+    conversation_history,
+    create_support_request,
+    escalate_chat_to_staff,
+    list_chat_conversations,
+    load_chat_conversation,
+    open_chat_conversation,
+    record_chat_signals,
+    save_chat_turn,
+    support_signal_status,
+)
+from ..services.chat_graph import ChatGraphError, chat_graph, classify_intent
+from ..services.mcp_client import MCPToolError, load_chat_context
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
 
-@router.get("/chat/status", summary="Whether a live language model will answer")
+@router.get("/chat/status", summary="Whether live model chat is configured")
 def status(_: m.User = Depends(current_user), db: Session = Depends(get_db)):
-    s = get_settings()
-    return {"live": bool(s.ollama_model) and bool(records.get_setting(db, "llm_enabled", True)), "model": s.ollama_model or None}
+    settings = get_settings()
+    openrouter_key = settings.openrouter_api_key.get_secret_value().strip()
+    model = settings.ollama_model or (
+        f"openrouter/{settings.openrouter_model}" if openrouter_key else None
+    )
+    return {
+        "live": bool(model) and bool(records.get_setting(db, "llm_enabled", True)),
+        "model": model,
+    }
 
 
 @router.post("/chat", summary="Ask the assistant a question")
-def chat(body: schemas.ChatIn, _: m.User = Depends(current_user), db: Session = Depends(get_db)):
-    s = get_settings()
-    if not s.ollama_model:
-        raise HTTPException(503, "No language model is configured (set OLLAMA_MODEL).")
-    if not records.get_setting(db, "llm_enabled", True):
-        raise HTTPException(503, "The language model is switched off by the administrator.")
-    messages = [{"role": "system", "content": body.system + "\n\nStudent context:\n" + json.dumps(body.context)}, *body.messages[-12:]]
-    payload = {"model": s.ollama_model, "messages": messages, "stream": False, "options": {"temperature": 0.2}}
-    if body.response_schema:
-        payload["format"] = body.response_schema
+async def chat(body: schemas.ChatIn, user: m.User = Depends(current_user), token: str = Depends(oauth2),
+               db: Session = Depends(get_db)):
+    messages = body.messages[-24:]
+    user_messages = []
+    for message in messages:
+        if message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise HTTPException(422, "Each user message must contain text.")
+        if len(content) > 4000:
+            raise HTTPException(422, "Chat messages cannot be longer than 4,000 characters.")
+        user_messages.append({"role": "user", "content": content.strip()})
+    if not user_messages:
+        raise HTTPException(422, "Ask a question to continue.")
+
+    role = records.ROLE_OUT[user.role]
+    question = user_messages[-1]["content"]
+    settings = get_settings()
+    scope_guardrail = classify_intent(question) == "out_of_scope"
+    support_signal = record_chat_signals(db, user, question)
+    if not scope_guardrail:
+        if not settings.ollama_model and not settings.openrouter_api_key.get_secret_value().strip():
+            raise HTTPException(503, "No language model is configured (set OLLAMA_MODEL or OPENROUTER_API_KEY).")
+        if not records.get_setting(db, "llm_enabled", True):
+            raise HTTPException(503, "The language model is switched off by the administrator.")
+
+    conversation = open_chat_conversation(
+        db,
+        user,
+        body.conversation_id,
+        user_messages[:-1] if body.conversation_id is None else [],
+    )
+    history = conversation_history(conversation)
+
+    async def mcp_context_loader(intent: str) -> dict:
+        return await load_chat_context(settings.mcp_url, token or "", role, intent, question)
+
     try:
-        r = httpx.post(f"{s.ollama_url}/api/chat", json=payload, timeout=120)
-        r.raise_for_status()
-        return {"response": json.loads(r.json()["message"]["content"])}
-    except (httpx.HTTPError, KeyError, ValueError):
-        raise HTTPException(502, "The language model did not give a usable reply.")
+        result = await chat_graph.ainvoke({
+            "question": question,
+            "history": history,
+            "support_signal": support_signal,
+        }, config={"configurable": {"mcp_context_loader": mcp_context_loader}})
+    except ChatGraphError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    except MCPToolError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    execution = {
+        "workflow": "LangGraph",
+        "intent": result["intent"],
+        "provider": result["model_provider"],
+        "model": result["model_name"],
+        "endpoint": result["model_endpoint"],
+        "mcp_tools": result["mcp_tools"],
+        "validated": True,
+        "retry_count": max(0, result.get("generation_attempts", 1) - 1),
+        "fallback": result.get("model_provider") == "rules" and result.get("model_name") == "Disha validated fallback",
+        "fallback_reason": result.get("fallback_reason"),
+    }
+    if support_signal:
+        execution["support"] = support_signal_status(support_signal)
+    response_data = result["response"]
+    if response_data.get("confidence") == "low":
+        response_data["escalate_to_human"] = True
+    needs_human_review = (
+        response_data.get("escalate_to_human", False)
+        or response_data.get("confidence") == "low"
+    )
+    if needs_human_review and (
+        response_data.get("confidence") == "low" or not support_signal.get("staff_notified")
+    ):
+        execution["staff_review_notified"] = escalate_chat_to_staff(db, user, conversation)
+    save_chat_turn(conversation, question, response_data, execution)
+    db.commit()
+    return {
+        "response": response_data,
+        "execution": execution,
+        "conversation_id": str(conversation.id),
+        "escalated": conversation.escalated,
+        "escalation_status": conversation.escalation_status,
+    }
+
+
+@router.get("/chat/conversations/{conversation_id}", summary="Resume the signed-in user's chat conversation")
+def get_conversation(
+    conversation_id: uuid.UUID,
+    user: m.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    conversation = load_chat_conversation(db, user, conversation_id)
+    return chat_conversation_out(conversation)
+
+
+@router.get("/chat/conversations", summary="List the signed-in user's saved chat conversations")
+def get_conversations(
+    page: int = Query(1, ge=1),
+    user: m.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    return list_chat_conversations(db, user, page=page, page_size=3)
+
+
+@router.post("/chat/support-request", summary="Ask the support team to contact the signed-in student")
+def request_support(user: m.User = Depends(current_user), db: Session = Depends(get_db)):
+    return create_support_request(db, user)
