@@ -1,8 +1,8 @@
 // "Ask Disha" assistant.
 //
 // Every reply is a JSON object that follows RESPONSE_SCHEMA. The backend (POST /api/chat)
-// asks the LLM (Ollama with `format` set to this schema) to answer in this shape; the
-// frontend validates it and renders each field. When the backend has no model configured,
+// asks the LLM (Ollama or OpenRouter) to answer in this shape; the
+// frontend validates it and renders each field. When the backend has no model provider configured,
 // or the administrator has switched it off, a built-in responder answers common questions
 // from the student's own data, in the same JSON shape.
 
@@ -20,7 +20,7 @@ export const RESPONSE_SCHEMA = {
   required: ['answer', 'intent', 'key_points', 'actions', 'follow_up_questions', 'sources', 'confidence', 'escalate_to_human'],
   properties: {
     answer: { type: 'string', description: 'Plain-language answer, at most 3 sentences.' },
-    intent: { type: 'string', enum: ['cgpa', 'prediction', 'terms', 'oppe', 'failed_course', 'meetings', 'registration', 'general', 'out_of_scope'] },
+    intent: { type: 'string', enum: ['support', 'cgpa', 'prediction', 'terms', 'oppe', 'failed_course', 'meetings', 'registration', 'general', 'out_of_scope'] },
     key_points: { type: 'array', items: { type: 'string' }, maxItems: 4 },
     actions: {
       type: 'array',
@@ -44,6 +44,14 @@ export const SYSTEM_PROMPT = [
 // Whether the backend will answer with a live language model (GET /api/chat/status).
 export const chatState = reactive({ live: false, model: null, checked: false })
 
+export const MCP_TOOL_LABELS = {
+  get_program_rules: 'Program rules',
+  get_my_academic_summary: 'Your academic record',
+  get_my_upcoming_meetings: 'Upcoming meetings',
+  get_student_risk: 'Student risk summary',
+  get_student_interventions: 'Intervention history',
+}
+
 export async function checkChatStatus() {
   try {
     Object.assign(chatState, await api.get('/chat/status'))
@@ -52,6 +60,25 @@ export async function checkChatStatus() {
   }
   chatState.checked = true
   return chatState.live
+}
+
+export function requestSupportContact() {
+  return api.post('/chat/support-request')
+}
+
+export function getChatConversation(conversationId) {
+  return api.get(`/chat/conversations/${conversationId}`)
+}
+
+export function getChatConversations(page = 1) {
+  return api.get(`/chat/conversations?page=${page}`)
+}
+
+function upcomingMeetings(meetings) {
+  const now = new Date()
+  return meetings
+    .filter((meeting) => (meeting.end ?? meeting.start) >= now)
+    .sort((a, b) => a.start - b.start)
 }
 
 // The context sent with every question, also shown to the student on the Ask Disha page.
@@ -73,13 +100,13 @@ export function buildContext(store) {
           week: c.attempt.week,
           assignment_average: c.attempt.assignmentAvg,
           quiz1: c.attempt.quiz1 ?? null,
-          predicted_score: p ? Math.round(p.score) : null,
+          predicted_score: p ? p.score : null,
           predicted_grade: p?.grade ?? null,
         }
       }),
       oppe: s.oppe.map((o) => ({ course: COURSES[o.courseId].name, exam: o.title, date: o.date.toISOString(), status: oppeStatus(o) })),
       next_milestone: store.nextMilestone ? `${store.nextMilestone.text} by term ${store.nextMilestone.byTerm}` : 'All milestones met',
-      upcoming_meetings: s.meetings.map((m) => ({ title: m.title, start: m.start.toISOString() })),
+      upcoming_meetings: upcomingMeetings(s.meetings).map((m) => ({ title: m.title, start: m.start.toISOString() })),
     },
     program_rules: {
       milestones: LEVEL_RULES[s.level].milestones,
@@ -114,28 +141,77 @@ export function validateResponse(raw) {
   return obj
 }
 
-export async function ask(question, history, store) {
+export async function ask(question, history, store, conversationId = null) {
   if (!chatState.checked) await checkChatStatus()
-  if (chatState.live) {
-    try {
-      const data = await api.post('/chat', {
-        system: SYSTEM_PROMPT,
-        messages: [...history, { role: 'user', content: question }],
-        context: buildContext(store),
-        response_schema: RESPONSE_SCHEMA,
-      })
-      return validateResponse(data.response ?? data.message ?? data)
-    } catch (err) {
-      // 503: no model, or switched off since the status check. Use the built-in replies.
-      if (err.status !== 503) throw new Error(err.status ? err.message : 'The assistant is not reachable right now. Try again in a minute.')
-      chatState.live = false
+  const guarded = isOutOfScope(question)
+  try {
+    const data = await api.post('/chat', {
+      system: SYSTEM_PROMPT,
+      messages: [...history, { role: 'user', content: question }],
+      context: buildContext(store),
+      response_schema: RESPONSE_SCHEMA,
+      conversation_id: conversationId,
+    })
+    const execution = data.execution
+    const hasExecution = execution?.workflow === 'LangGraph'
+      && typeof execution.intent === 'string'
+      && (
+        execution.provider === 'rules'
+          ? ['Disha scope guardrail', 'Disha registration clarification', 'Disha validated fallback'].includes(execution.model)
+            && execution.endpoint === 'none'
+          : ['ollama', 'openrouter'].includes(execution.provider)
+            && typeof execution.model === 'string'
+            && typeof execution.endpoint === 'string'
+      )
+      && Array.isArray(execution.mcp_tools)
+      && execution.mcp_tools.every((tool) => typeof tool === 'string')
+      && execution.validated === true
+    return {
+      ...validateResponse(data.response ?? data.message ?? data),
+      execution: hasExecution ? execution : null,
+      conversationId: data.conversation_id,
+      escalationStatus: data.escalation_status,
     }
+  } catch (err) {
+    if (guarded && err.status === 503) {
+      return validateResponse(outOfScopeReply(question))
+    }
+    if (err.status === 502 && /Disha MCP service/i.test(err.message) && isMeetingQuestion(question)) {
+      return {
+        ...validateResponse(localReply(question, store)),
+        fallbackNotice: 'The live MCP service was unavailable. This meeting answer used the built-in rule-based responder and local calendar data instead.',
+      }
+    }
+    // 503: no model, or switched off since the status check. Use the built-in replies.
+    if (err.status !== 503 && !(err.status === 0 && !chatState.live)) {
+      throw new Error(err.status ? err.message : 'The assistant is not reachable right now. Try again in a minute.')
+    }
+    if (guarded) return validateResponse(outOfScopeReply(question))
+    chatState.live = false
   }
   await new Promise((r) => setTimeout(r, 650))
   return validateResponse(localReply(question, store))
 }
 
+function isOutOfScope(question) {
+  return /\b(?:solve|answer|complete|do)\b.{0,60}\b(?:quiz|exam|test|homework|assignment|problem set)\b|\b(?:give me|provide|show me)\b.{0,40}\b(?:answers?|solutions?)\b.{0,40}\b(?:quiz|exam|test|homework|assignment|problem set)\b|\b(?:quiz|exam|test|homework|assignment|problem set)\b.{0,40}\b(?:answers?|solutions?)\b|\b(?:what(?:'s| is)|calculate|compute|solve)\s+\d+(?:\.\d+)?\s*(?:[+*/×x-]\s*\d+(?:\.\d+)?\s*)+|\bsolve\b.{0,80}(?:=|for\s+[a-z])/i.test(question)
+}
+
+function outOfScopeReply(question) {
+  const distress = /\b(?:i(?:'m| am)|i feel|i've been|i have been|feeling)\s+(?:(?:so|really|very)\s+)?(?:overwhelmed|stressed|anxious|panicked|burned out|burnt out|hopeless)\b|\b(?:i can't cope|i cannot cope|i can't handle (?:this|it)|i cannot handle (?:this|it))\b/i.test(question)
+  return reply('out_of_scope', `Ask Disha is for academic progress and student support, so I can't solve quizzes, exams, homework, assignments, or unrelated arithmetic.${distress ? ' It sounds like this is weighing on you; you can request a staff check-in below.' : ''} I can explain a concept, help you make a study plan, or answer questions about your Disha record.`, {
+    key_points: ['No language model or academic-data tool was used for this response.'],
+    actions: [{ label: 'Open courses', route: '/courses' }],
+    follow_up_questions: ['Can you explain a course concept without solving the quiz?'],
+    sources: [{ title: 'Disha assistant scope' }],
+  })
+}
+
 // ---------- Built-in responder for the demo ----------
+
+function isMeetingQuestion(question) {
+  return /\b(meeting|session|calendar|class|live|schedule)\b|when is/i.test(question)
+}
 
 const reply = (intent, answer, extra = {}) => ({
   answer,
@@ -204,7 +280,7 @@ function localReply(q, store) {
     if (r.level === 'low') items.push(`Finish this week's tasks in your ${r.focus.course.name} study plan`)
     const soon = s.oppe.filter((o) => oppeStatus(o) === 'eligible').sort((a, b) => a.date - b.date)[0]
     if (soon) items.push(`Prepare for ${COURSES[soon.courseId].name} ${soon.title} on ${formatDate(soon.date)}`)
-    const next = [...s.meetings].sort((a, b) => a.start - b.start)[0]
+    const next = upcomingMeetings(s.meetings)[0]
     if (next) items.push(`Attend "${next.title}", ${relativeDay(next.start).toLowerCase()} at ${formatTime(next.start)}`)
     return reply('general', 'Here is what matters most for you this week.', {
       key_points: items.slice(0, 4),
@@ -219,14 +295,14 @@ function localReply(q, store) {
     if (!rows.length) return reply('prediction', 'You have no course in progress this term, so there is nothing to predict yet.')
     const named = rows.find(({ c }) => (COURSE_WORDS[c.course.id] || [c.course.name.toLowerCase()]).some((w) => text.includes(w)))
     const weakest = named || [...rows].sort((a, b) => a.p.score - b.p.score)[0]
-    const sc = Math.round(weakest.p.score)
+    const sc = weakest.p.score
     const atRisk = sc < 40
     return reply('prediction', atRisk
       ? `At your current pace, ${weakest.c.course.name} is heading for about ${sc} out of 100, which is below the pass mark of 40. Your weekly assignments are the quickest way to move that number.`
       : named
         ? `At your current pace, ${weakest.c.course.name} is heading for about ${sc} out of 100, a grade ${weakest.p.grade}. ${sc < 60 ? 'You are above the pass mark, but close to it, so keep your weekly assignments up.' : 'Keep your weekly assignments steady to hold this grade.'}`
         : `At your current pace, your lowest predicted score this term is ${sc} in ${weakest.c.course.name} (grade ${weakest.p.grade}). Better weekly assignments will lift it the most.`, {
-      key_points: rows.map(({ c, p }) => `${c.course.name}: about ${Math.round(p.score)}/100, grade ${p.grade} (likely ${Math.round(p.low)} to ${Math.round(p.high)})`),
+      key_points: rows.map(({ c, p }) => `${c.course.name}: about ${p.score}/100, grade ${p.grade} (likely ${Math.round(p.low)} to ${Math.round(p.high)})`),
       actions: [{ label: `See the ${weakest.c.course.name} prediction`, route: `/courses/${weakest.c.course.id}` }],
       follow_up_questions: ['What should I focus on this week?', 'Am I eligible for my next OPPE?'],
       sources: [{ title: 'Your scores so far in Disha' }, { title: 'Results of past students with similar scores' }],
@@ -309,11 +385,12 @@ function localReply(q, store) {
   }
 
   if (/meeting|session|calendar|class|live|schedule|when is/.test(text)) {
-    const next = [...s.meetings].sort((a, b) => a.start - b.start)[0]
+    const meetings = upcomingMeetings(s.meetings)
+    const next = meetings[0]
     return reply('meetings', next
       ? `Your next session is "${next.title}", ${relativeDay(next.start).toLowerCase()} at ${formatTime(next.start)}.`
-      : 'You have no upcoming sessions in the next 30 days.', {
-      key_points: s.meetings.slice(1, 4).map((m) => `${m.title}: ${formatDate(m.start)}, ${formatTime(m.start)}`),
+      : 'You have no upcoming sessions in your calendar.', {
+      key_points: meetings.slice(1, 4).map((m) => `${m.title}: ${formatDate(m.start)}, ${formatTime(m.start)}`),
       actions: [{ label: 'Open meetings', route: '/meetings' }],
       sources: [{ title: 'Your Google Calendar' }],
     })
