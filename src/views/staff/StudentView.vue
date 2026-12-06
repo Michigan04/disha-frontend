@@ -169,9 +169,9 @@ const planFor = (c) => r.value.risk.level === 'low' && r.value.risk.focus?.cours
                 <StatusChip :status="c.status" />
               </div>
               <div v-if="c.prediction" class="n-body">
-                <div class="pred" :class="Math.round(c.prediction.score) < 40 ? 'fail' : Math.round(c.prediction.score) < 60 ? 'low' : 'ok'">
+                <div class="pred" :class="c.prediction.score < 40 ? 'fail' : c.prediction.score < 60 ? 'low' : 'ok'">
                   <span class="g">{{ c.prediction.grade }}</span>
-                  <span class="pl">predicted<br /><b class="num">{{ Math.round(c.prediction.score) }}</b>/100</span>
+                  <span class="pl">predicted<br /><b class="num">{{ c.prediction.score }}</b>/100</span>
                 </div>
                 <dl class="facts">
                   <div><dt>Assignments</dt><dd class="num" :class="{ bad: c.attempt.assignmentAvg < staff.rules.oppeMin }">{{ c.attempt.assignmentAvg }}</dd></div>

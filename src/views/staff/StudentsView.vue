@@ -165,8 +165,8 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
         </span>
         <span role="cell" class="c-pred">
           <template v-if="r.worst">
-            <span class="pbar" aria-hidden="true"><span class="fill" :class="{ fail: Math.round(r.worst.prediction.score) < 40 }" :style="{ width: `${r.worst.prediction.score}%` }"></span><span class="pass"></span></span>
-            <span class="num pv" :class="{ fail: Math.round(r.worst.prediction.score) < 40 }">{{ Math.round(r.worst.prediction.score) }} {{ r.worst.prediction.grade }}</span>
+            <span class="pbar" aria-hidden="true"><span class="fill" :class="{ fail: r.worst.prediction.score < 40 }" :style="{ width: `${r.worst.prediction.score}%` }"></span><span class="pass"></span></span>
+            <span class="num pv" :class="{ fail: r.worst.prediction.score < 40 }">{{ r.worst.prediction.score }} {{ r.worst.prediction.grade }}</span>
             <span class="pc">{{ r.worst.course.name }}</span>
           </template>
           <span v-else class="muted">No course in progress</span>

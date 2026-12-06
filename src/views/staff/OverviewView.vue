@@ -40,7 +40,7 @@ const byCourse = computed(() => {
   }
   for (const r of staff.rows) {
     for (const c of r.risk.courses) bump(c.course.id, r.risk.level)
-    for (const c of r.current) if (c.prediction && Math.round(c.prediction.score) < 40 && !r.risk.courses.some((x) => x.course.id === c.course.id)) bump(c.course.id, 'pred')
+    for (const c of r.current) if (c.prediction && c.prediction.score < 40 && !r.risk.courses.some((x) => x.course.id === c.course.id)) bump(c.course.id, 'pred')
   }
   return Object.values(map).sort((a, b) => b.high * 3 + b.low + b.pred - (a.high * 3 + a.low + a.pred)).slice(0, 6)
 })

@@ -48,8 +48,8 @@ export function summarize(student, meta, rules) {
   for (const o of oppe.filter((x) => x.status === 'not_eligible')) {
     reasons.push({ key: 'oppe_not_eligible', courseId: o.courseId, text: `Not eligible for ${o.course.name} ${o.title}` })
   }
-  for (const c of preds.filter((x) => Math.round(x.prediction.score) < 40)) {
-    reasons.push({ key: 'low_prediction', courseId: c.course.id, text: `Predicted ${Math.round(c.prediction.score)} in ${c.course.name}, below the pass mark` })
+  for (const c of preds.filter((x) => x.prediction.score < 40)) {
+    reasons.push({ key: 'low_prediction', courseId: c.course.id, text: `Predicted ${c.prediction.score} in ${c.course.name}, below the pass mark` })
   }
   const inactiveDays = meta.plan ? -daysUntil(meta.plan.lastActive) : 0
   if (rk.level === 'low' && meta.plan && inactiveDays >= 7) {
@@ -82,7 +82,7 @@ export function summarize(student, meta, rules) {
     owner: meta.owner,
     meta,
     inactiveDays,
-    predictedFail: preds.some((c) => Math.round(c.prediction.score) < 40),
+    predictedFail: preds.some((c) => c.prediction.score < 40),
   }
 }
 
