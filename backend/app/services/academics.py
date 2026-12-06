@@ -168,7 +168,7 @@ def predict(student: dict, course_id: str, attempt: dict, ref: dict) -> dict | N
         total += p["weight"] / 100 * v
     score = js_round(_clamp(total) * 10) / 10
     bands = ref["gradeBands"]
-    grade = next(b["grade"] for b in bands if js_round(score) >= b["min"])
+    grade = next(b["grade"] for b in bands if score >= b["min"])
     return {"score": score, "grade": grade}
 
 
@@ -193,9 +193,9 @@ def reasons(student: dict, meta: dict, rules: dict, ref: dict, today=None) -> li
             out.append({"key": "oppe_not_eligible", "courseId": course["id"], "text": f"Not eligible for {course['name']} {o['title']}"})
     for c in current_courses(student, ref):
         p = predict(student, c["course"]["id"], c["attempt"], ref)
-        if p and js_round(p["score"]) < 40:
-            out.append({"key": "low_prediction", "courseId": c["course"]["id"], "observed": js_round(p["score"]),
-                        "text": f"Predicted {js_round(p['score'])} in {c['course']['name']}, below the pass mark"})
+        if p and p["score"] < 40:
+            out.append({"key": "low_prediction", "courseId": c["course"]["id"], "observed": p["score"],
+                        "text": f"Predicted {p['score']:g} in {c['course']['name']}, below the pass mark"})
     plan = meta.get("plan")
     if rk["level"] == "low" and plan and plan.get("lastActive"):
         now = today or datetime.now(timezone.utc)
