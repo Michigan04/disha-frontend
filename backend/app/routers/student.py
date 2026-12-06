@@ -150,6 +150,7 @@ def notifications(user: m.User = Depends(current_user), db: Session = Depends(ge
                       .order_by(m.Notification.created_at.desc()).limit(100)).all()
     return [{"id": str(n.id), "type": n.notification_type.value, "title": n.title, "message": n.message,
              "severity": n.severity.value, "read": n.is_read, "studentId": str(n.student_id) if n.student_id else None,
+             "conversationId": str(n.conversation_id) if n.conversation_id else None,
              "at": n.created_at} for n in rows]
 
 
