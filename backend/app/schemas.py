@@ -191,3 +191,4 @@ class ChatIn(BaseModel):
     messages: list[dict[str, Any]]
     context: dict[str, Any] = {}
     response_schema: dict[str, Any] = {}
+    conversation_id: uuid.UUID | None = None
