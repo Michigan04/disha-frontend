@@ -35,7 +35,7 @@ const trend = computed(() => store.terms.map((t) => t.cgpaAfter))
 const lastTerm = computed(() => [...store.terms].reverse().find((t) => !t.inProgress))
 const upcoming = computed(() => cal.events.filter((e) => e.start > new Date() && !isToday(e.start)).slice(0, 3))
 const predicted = (c) => predict(s.value, c.course.id, c.attempt)
-const gradeCls = (p) => (Math.round(p.score) < 40 ? 'high' : Math.round(p.score) < 60 ? 'low' : 'ok')
+const gradeCls = (p) => (p.score < 40 ? 'high' : p.score < 60 ? 'low' : 'ok')
 
 const prompts = [
   'Am I eligible for my next OPPE?',
@@ -121,7 +121,7 @@ function ask(q) {
               </div>
               <div v-if="predicted(c)">
                 <dt>Predicted score</dt>
-                <dd class="num" :class="gradeCls(predicted(c))">{{ Math.round(predicted(c).score) }}<small>/100</small></dd>
+                <dd class="num" :class="gradeCls(predicted(c))">{{ predicted(c).score }}<small>/100</small></dd>
               </div>
             </dl>
 
