@@ -74,8 +74,8 @@ export function predict(student, courseId, attempt, remainingAvg = null) {
     score: round1(score),
     low: round1(clamp(score - spread)),
     high: round1(clamp(score + spread)),
-    // grade from the rounded score, so the number and the grade shown always agree
-    grade: gradeFor(Math.round(score)),
+    // Match the displayed one-decimal score without rounding it to a whole grade band.
+    grade: gradeFor(round1(score)),
     parts: parts.map((p) => ({
       ...p,
       shown: p.key === 'assignments' ? round1(a) : p.status === 'upcoming' ? round1(expected(a, q, adj)) : p.value,

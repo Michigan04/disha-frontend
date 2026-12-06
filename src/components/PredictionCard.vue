@@ -18,7 +18,7 @@ const changed = computed(() => Math.abs(effort.value - props.attempt.assignmentA
 const delta = computed(() => Math.round((what.value.score - base.value.score) * 10) / 10)
 
 const bands = [...GRADE_BANDS].reverse().map((b, i, arr) => ({ ...b, max: arr[i + 1]?.min ?? 100 }))
-const pass = computed(() => Math.round(base.value.score) >= 40)
+const pass = computed(() => base.value.score >= 40)
 const maxFactor = computed(() => Math.max(4, ...base.value.factors.map((f) => Math.abs(f.delta))))
 const remainingWeeks = computed(() => props.attempt.weeks - props.attempt.week)
 
@@ -33,8 +33,8 @@ const STATUS = { known: 'so far', missed: 'not taken', upcoming: 'expected' }
         <p class="muted">If you keep going as you are</p>
       </div>
       <div class="result">
-        <span class="score num">{{ Math.round(base.score) }}<small>/100</small></span>
-        <span class="grade" :class="{ fail: !pass, low: pass && Math.round(base.score) < 60 }">{{ base.grade }}</span>
+        <span class="score num">{{ base.score }}<small>/100</small></span>
+        <span class="grade" :class="{ fail: !pass, low: pass && base.score < 60 }">{{ base.grade }}</span>
       </div>
     </div>
 
@@ -86,8 +86,8 @@ const STATUS = { known: 'so far', missed: 'not taken', upcoming: 'expected' }
       <input id="effort" v-model.number="effort" type="range" min="0" max="100" step="1" />
       <p class="wi-result" aria-live="polite">
         <span>Predicted</span>
-        <strong class="num">{{ Math.round(what.score) }}</strong>
-        <span class="grade sm" :class="{ fail: Math.round(what.score) < 40, low: Math.round(what.score) >= 40 && Math.round(what.score) < 60 }">{{ gradeFor(Math.round(what.score)) }}</span>
+        <strong class="num">{{ what.score }}</strong>
+        <span class="grade sm" :class="{ fail: what.score < 40, low: what.score >= 40 && what.score < 60 }">{{ gradeFor(what.score) }}</span>
         <span v-if="changed" class="chg num" :class="delta < 0 ? 'neg' : 'pos'">{{ delta > 0 ? '+' : '' }}{{ delta }}</span>
       </p>
     </div>
