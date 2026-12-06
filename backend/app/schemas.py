@@ -4,18 +4,38 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+import re
+import uuid
+
+from pydantic import BaseModel, Field, field_validator
 
 Role = Literal["student", "support", "instructor", "admin"]
 CaseStatus = Literal["not_contacted", "in_progress", "no_response", "escalated", "resolved"]
 ImportCategory = Literal["results", "registrations", "scores"]
 
 
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def normalize_email(value: str) -> str:
+    email = value.strip().lower()
+    if not email:
+        raise ValueError("Enter an email address.")
+    if not EMAIL_RE.fullmatch(email):
+        raise ValueError("That is not a valid email address.")
+    return email
+
+
 # ---------- Auth ----------
 
 class LoginIn(BaseModel):
-    email: str = Field(examples=["admin@disha.demo"])
-    password: str = Field(examples=["disha123"])
+    email: str = Field(min_length=1, examples=["admin@disha.demo"])
+    password: str = Field(min_length=1, examples=["disha123"])
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        return normalize_email(value)
 
 
 class UserOut(BaseModel):
@@ -134,13 +154,26 @@ class UserPatch(BaseModel):
 
 
 class UserCreate(BaseModel):
-    email: str
-    name: str
+    email: str = Field(min_length=1)
+    name: str = Field(min_length=1)
     password: str = Field(min_length=6)
     role: Literal["support", "instructor", "admin"]
     title: str | None = None
     capacity: int | None = None
     courseId: str | None = Field(None, description="Course slug, for instructors")
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Enter a name.")
+        return name
 
 
 class FlagIn(BaseModel):
