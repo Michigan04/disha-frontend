@@ -111,8 +111,8 @@ def recalculate(db: Session, when=None) -> list[dict]:
         before = records.RISK_OUT[prev.risk_level] if prev else None
         if before is not None and before != level:
             changes.append({"id": s["id"], "name": s["name"], "from": before, "to": level})
-            if level == "high":
-                _alert_new_high(db, sid, s, mt, when)
+        if level == "high":
+            notify_high_risk(db, sid, s, mt, when)
 
         _sync_milestones(db, sid, s, rules, ref, milestone_rows, student_ms, when)
 
@@ -144,25 +144,30 @@ def risk_trend(db: Session) -> dict:
             "none": [by.get((w, "none"), 0) for w in weeks]}
 
 
-def _alert_new_high(db: Session, sid, student: dict, meta: dict, when) -> None:
+def notify_high_risk(db: Session, sid, student: dict, meta: dict, when) -> bool:
     """Tell the case owner (or, with no owner, every administrator) once per day."""
-    if meta.get("owner"):
-        targets = [uuid.UUID(meta["owner"])]
+    owner = db.get(m.User, uuid.UUID(meta["owner"])) if meta.get("owner") else None
+    if owner and owner.is_active and owner.role != m.UserRole.student:
+        targets = [owner.id]
     else:
         targets = list(db.scalars(select(m.User.id).where(m.User.role == m.UserRole.admin, m.User.is_active)).all())
+    notified = False
     for uid in targets:
         key = f"risk_escalation:{sid}:{uid}:{when.date().isoformat()}"
         if db.scalar(select(m.Notification.id).where(m.Notification.dedupe_key == key)):
+            notified = True
             continue
         note = m.Notification(
             user_id=uid, student_id=sid, notification_type=m.NotificationType.risk_escalation,
-            title=f"{student['name']} moved to High risk",
-            message=f"{student['name']} ({student['rollNo']}) is now High risk. Open the profile to see the reasons and log a first contact.",
+            title=f"{student['name']} needs a high-risk check-in",
+            message=f"{student['name']} ({student['rollNo']}) is currently High risk. Open the profile to review the reasons and follow up.",
             severity=m.Severity.critical, dedupe_key=key, created_at=when,
         )
         note.deliveries.append(m.NotificationDelivery(channel=m.DeliveryChannel.in_app, delivery_status=m.DeliveryStatus.sent, attempt_count=1, sent_at=when))
         note.deliveries.append(m.NotificationDelivery(channel=m.DeliveryChannel.email, delivery_status=m.DeliveryStatus.skipped, error_message="Email sending is not configured"))
         db.add(note)
+        notified = True
+    return notified
 
 
 def _sync_milestones(db, sid, student, rules, ref, milestone_rows, student_ms, when) -> None:
