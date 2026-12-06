@@ -97,6 +97,9 @@ Each role can open only its own pages. A student who types a staff address, or s
 | 10 | **Study plan** for a course failed once: 12 weeks of tick-off tasks, exam checkpoints, progress ring | Course page, **Study plan** tab; "Your study plan" on **Home** |
 | 11 | **Predicted score**: expected final score and grade from graded assignments and quizzes so far, what is pulling it up or down, and a "what if" slider | Course page, **Overview** tab; predicted grade beside each course on **Home**; ask Disha "Will I pass my courses this term?" |
 | 12 | **Sign-in with roles**: student, support staff, course instructor, administrator; each role sees only its own pages | `/#/login` |
+| 13 | **Proactive support**: request a staff check-in; high risk and repeated first-person academic-stress signals can generate in-app staff alerts | **Ask Disha** |
+| 14 | **Chat recovery and follow-up**: retries one invalid model reply, then uses a checked fallback; registration questions can be clarified and resumed; low-confidence replies can be reviewed by assigned staff | **Ask Disha**, **Staff → Notifications** |
+| 15 | **Chat scope guardrails**: refuses quiz, exam, homework, assignment solutions and unrelated arithmetic, while allowing Disha-related grade/CGPA calculations | **Ask Disha** |
 
 ### Staff portal
 
@@ -110,6 +113,8 @@ Staff see a demo cohort of **60 students**: the three demo students plus 57 gene
 | Student profile: risk reasons with the rule behind each, suggested actions labelled academic support, planning advice or administrative follow-up ("Mark shared"), route through the degree, this term's courses with predictions, course attempts, owner history | US-05 | Admin, support | Click any student |
 | Log an intervention: call, email, meeting or referral, linked reason, notes, outcome and follow-up date, with checks before saving | US-06 | Admin, support | Student profile |
 | Interventions board: follow-ups due and overdue (oldest first), every case by outcome, change an outcome from the card | US-06 | Admin, support | **Interventions** |
+| Notifications: review and mark as read support requests and automatic high-risk/repeated-stress alerts; open a student's profile or an escalated chat trace | — | Admin, support, assigned staff | **Notifications** |
+| Chat review: read the retained context for a low-confidence escalation and mark it reviewed | — | Admin, assigned staff | **Chat review** from a linked notification |
 | Course view for instructors: only students referred to their course, record support offered, course totals by component | US-12 | Instructor | **My course** |
 | Reports: time to first contact and to resolution, risk by term, outcomes by intervention type, top risk reasons, progress by level and admission cohort; totals only | US-11, US-13 | Admin | **Reports** |
 | CSV upload with a template, row-by-row checks (row number and reason for each rejected row), confirm, then risk recalculation; import history and data freshness | US-09 | Admin | **Data and system** |
@@ -136,6 +141,8 @@ Try this as the administrator: assign Vikram Singh and Yash Jain (filter **Owner
 | `/#/staff/students` | At-risk students; `?risk=high`, `?owner=none` and similar open it filtered |
 | `/#/staff/students/:id` | Student profile for staff |
 | `/#/staff/interventions` | Follow-ups and the interventions board |
+| `/#/staff/notifications` | In-app support and risk notifications |
+| `/#/staff/chat-escalations/:id` | Assigned-staff review of an escalated chat context |
 | `/#/staff/course` | Course instructor's view |
 | `/#/staff/reports` | Reports (admin) |
 | `/#/staff/data` | Data upload and system status (admin) |
@@ -161,12 +168,14 @@ VITE_GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
 
 # backend/.env
 OLLAMA_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b         # empty = built-in replies
+OLLAMA_MODEL=llama3.1:8b
+OPENROUTER_API_KEY=              # optional; fallback if Ollama is unavailable
+OPENROUTER_MODEL=mistralai/mistral-small-3.2-24b-instruct
 ```
 
 ### Chatbot (feature 2 and 7)
 
-The Ask Disha page first asks `GET /api/chat/status` whether a live model will answer. If so, it sends a POST request to `/api/chat`, and the backend passes it to Ollama with `format` set to the schema, so the model replies in it:
+The Ask Disha page checks `GET /api/chat/status` for live model availability and sends questions to `POST /api/chat`. For ordinary questions, the backend uses the configured Ollama/OpenRouter model and MCP/LangGraph pipeline when enabled. If no model is configured or chat is switched off, the backend returns 503 and the frontend uses its built-in responder. Out-of-scope requests are checked by a deterministic backend guardrail before any MCP or model call, even when model chat is unavailable.
 
 ```json
 {
@@ -194,7 +203,41 @@ The backend returns `{ "response": ... }` holding one JSON object in this shape:
 
 `RESPONSE_SCHEMA` in `src/services/chat.js` is the full JSON Schema. `validateResponse()` rejects replies that do not match it, and only allows in-app routes in action buttons.
 
-When `OLLAMA_MODEL` is empty, or the administrator switches the language model off on **Data and system**, the backend answers 503 and a built-in responder answers common questions (CGPA, a target CGPA, OPPE eligibility, failed courses, terms and milestones, meetings, registration, weekly focus) from the demo student's data, in the same JSON format.
+If `OLLAMA_MODEL` is set, Disha tries Ollama first and uses OpenRouter if Ollama is unavailable. If `OLLAMA_MODEL` is empty and `OPENROUTER_API_KEY` is set, it uses OpenRouter directly. When neither provider is configured, or the administrator switches the language model off on **Data and system**, the backend returns 503 and a built-in responder handles supported questions (CGPA, a target CGPA, OPPE eligibility, failed courses, terms and milestones, meetings, registration, weekly focus) from the student's data. Quiz/exam/homework/assignment solution requests and standalone arithmetic are refused by a rules-based guardrail; legitimate Disha academic calculations such as CGPA projections remain supported.
+
+The live chat endpoint runs a LangGraph workflow: classify the question, retrieve authenticated context from Disha's MCP server, calculate credit-weighted CGPA target scenarios where relevant, generate a structured answer with the selected model provider, then validate the response and remove any action routes outside the student app. Invalid model output is retried once; after a second generation or schema-validation failure, the backend returns a schema-checked deterministic fallback and marks it for staff review. CGPA target and hypothetical-grade claims are replaced with deterministic calculations based on exact earned grade points and credits, so the model cannot invent or contradict those numbers. The frontend-provided context and system prompt are not trusted as academic data. Ask Disha shows the detected intent, MCP tools actually called, model and endpoint, retry/fallback status, and validation status. MCP tools are read-only and do not update academic records. The MCP service must be running and reachable for live model-backed answers. If MCP fails during a meeting question, the frontend may use its built-in calendar rule and clearly labels that fallback; other MCP failures are shown as errors.
+
+Ask Disha conversations can be resumed on the same signed-in account for up to 30 days. The browser stores only the conversation ID; the backend stores recent turns so the model can handle short follow-ups and so assigned staff can inspect context after a low-confidence escalation. Students are told when an escalated transcript may be visible to assigned staff or administrators. Staff review is available from the linked **Staff → Notifications** item and can be marked reviewed. Other automatic high-risk and repeated-stress alert messages still omit chat text. An initial registration question may ask for the term and courses; follow-up answers resume that thread, but Disha does not claim registration eligibility or submit a registration because no registration-validation tool is connected to chat.
+
+The **Ask support to contact me** button is always available on Ask Disha. It creates an audited in-app notification for the student's assigned staff member, or active administrators if no active staff member is assigned. Repeat requests are deduplicated per student per day. The notification identifies the student and asks staff to review their record; it does not include chat text. Staff read these in **Staff → Notifications**. Email/SMS delivery and response-time guarantees are not configured.
+
+During chat, Disha checks for a limited set of first-person academic-stress phrases. It stores only the signal category and timestamp—not the message—and sends an in-app check-in alert from the third detected signal in a rolling seven-day window. Older signal records are pruned on the student's next detected signal after 30 days. This phrase-based cue is not a mental-health assessment and may miss indirect expressions. Current high-risk status also generates a daily-deduplicated in-app staff alert when risk is recalculated or checked during chat. Risk checks are event-triggered, not continuous background monitoring. High-risk and repeated-stress notifications do not automatically create intervention records, and automated email delivery is not configured.
+
+OpenRouter is a third-party provider: when used, Disha sends it the user's question and the MCP-retrieved academic context so it can produce an answer. Keep `OPENROUTER_API_KEY` only in the ignored `backend/.env` (or your deployment's secret settings), never commit it. The key shared in chat should be rotated in OpenRouter after configuring the replacement.
+
+For the full request flow, tool access rules, local setup, deployment notes, and current limitations, see [Chat and MCP implementation](./docs/CHAT_MCP_LANGGRAPH.md).
+
+### MCP tools (read-only; used by live chat)
+
+The LangGraph chat calls the authenticated MCP tools as part of live answer generation. Student questions use the caller's own academic summary and current program rules; meeting questions additionally retrieve upcoming meetings. Support staff and administrators can ask about a student by UUID to retrieve that student's risk or intervention details. MCP independently verifies the same Disha bearer token and enforces each tool's role restrictions.
+
+| Tool | Access |
+|---|---|
+| `get_my_academic_summary` | Student's own CGPA, courses, predictions, milestones, risk and OPPE status |
+| `get_my_upcoming_meetings` | Meetings belonging to the signed-in user |
+| `get_program_rules` | Current program rules |
+| `get_student_risk` | Student risk summary; support staff and administrators |
+| `get_student_interventions` | Recent interventions; support staff and administrators |
+
+Install the backend dependencies, then start the MCP service in a separate terminal from `backend/`:
+
+```bash
+python -m app.mcp_server
+```
+
+By default the Streamable HTTP endpoint is `http://127.0.0.1:8001/mcp`, accessible only from the local machine. Keep this process running while using Ollama-backed chat. The API connects to the endpoint configured by `MCP_URL` (defaults to the local endpoint); when `MCP_HOST` or `MCP_PORT` is changed, update `MCP_URL` to match. MCP clients must send a still-valid Disha JWT as a bearer token. For a remote deployment, run the MCP process as a separate service from the Vercel API function, set the same strong `JWT_SECRET` and database URL, set the API's `MCP_URL` to the service's HTTPS endpoint, and put the MCP service behind HTTPS and appropriate network controls. Do not expose the MCP process publicly over plain HTTP. The server rechecks that accounts are active and applies the same role boundaries as the API; it exposes no database query interface or write tools. Meetings come from Disha's stored meeting records; this does not independently connect to Google Calendar. Changes such as assignments and interventions remain in the authenticated staff UI/API and its audit trail.
+
+After adding a migration, apply it from `backend/` with `alembic upgrade head` (or rerun `python -m app.bootstrap` for the deployment setup above). The latest migration adds resumable chat conversations, a 30-day expiry, review status, and notification links; apply it before using chat persistence or escalation review.
 
 ### Google Calendar (feature 6)
 
@@ -259,7 +302,7 @@ src/
 ## Notes
 
 - All names, grades, statistics and meetings are sample data.
-- **How the prediction works (sample model):** parts already marked (weekly assignments, Quiz 1) count at the student's real score; a missed OPPE counts as 0; each part still to come is estimated from the assignment average and Quiz 1, adjusted by how last term's students with similar scores did. The likely range narrows as more results come in. In the full platform this comes from the backend's model; the grading weights in `schemes.js` are sample values.
+- **How the prediction works (sample model):** known assessment scores count as recorded, and a missed OPPE counts as 0. For each remaining part, the estimate is `assignment average + adjustment - 4` when Quiz 1 is not yet available; otherwise it is `0.55 × assignment average + 0.45 × Quiz 1 + adjustment`. The estimate is clamped to 0–100, then combined with known parts using the course's assessment weights. This is a simple heuristic, not a model trained on last term's students. The final score is rounded to one decimal and compared directly with configured grade thresholds (so 59.5 is D and 60 is C; it is not rounded up to a whole-number band first). Weights and grade bands are loaded from backend reference data, seeded from `backend/seed/demo_data.json`; `src/data/schemes.js` is a reactive container populated by the API.
 - Study plan ticks are saved per student on the server (`/api/me/study-plan/:courseId`).
 - **Sign-in:** the backend checks the email and password and issues a JWT (`JWT_SECRET`, `JWT_EXPIRE_MINUTES`); every endpoint checks the role again. Passwords are stored as plain text while `HASH_PASSWORDS=false`; set it to `true` before real use (existing passwords are upgraded to PBKDF2 at the next sign-in).
 - Staff changes (assignments, interventions, outcomes, rules, imports, settings) are saved by the backend and written to the audit log.
