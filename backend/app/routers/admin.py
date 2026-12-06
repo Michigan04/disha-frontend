@@ -143,7 +143,7 @@ def list_users(_: m.User = Depends(admin_only), db: Session = Depends(get_db)):
 
 @router.post("/admin/users", tags=["Admin"], status_code=201, summary="Create a staff account")
 def create_user(body: schemas.UserCreate, user: m.User = Depends(admin_only), db: Session = Depends(get_db)):
-    email = body.email.strip().lower()
+    email = body.email
     if db.scalar(select(m.User.id).where(func.lower(m.User.email) == email)):
         raise HTTPException(409, "An account with this email already exists.")
     course = db.scalar(select(m.Course).where(m.Course.slug == body.courseId)) if body.courseId else None
