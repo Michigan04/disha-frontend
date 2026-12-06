@@ -3,7 +3,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -70,10 +70,16 @@ class Settings(BaseSettings):
     #         and are upgraded the next time each user signs in.
     hash_passwords: bool = False
 
-    # --- Chatbot (optional Ollama) ---
-    # Leave OLLAMA_MODEL empty to use the built-in rule-based replies.
+    # --- Chatbot ---
+    # If both model providers are unset, the frontend uses its built-in replies.
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = ""
+    openrouter_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
+    openrouter_model: str = "mistralai/mistral-small-3.2-24b-instruct"
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8001
+    # Set MCP_URL to the reachable MCP endpoint; the local default is the MCP server above.
+    mcp_url: str = "http://127.0.0.1:8001/mcp"
 
     @model_validator(mode="after")
     def _default_jwt_secret(self):
