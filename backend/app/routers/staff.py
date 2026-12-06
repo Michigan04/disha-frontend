@@ -13,6 +13,7 @@ from ..cache import cached_json
 from ..database import get_db
 from ..deps import case_staff, require, staff_any
 from ..services import academics, records, risk, staffdata
+from ..services.chat_support import load_staff_chat_escalation, mark_chat_escalation_reviewed
 from ..services.staffdata import audit
 from .student import risk_assessment_out
 
@@ -169,6 +170,31 @@ def get_student(student_id: str, _: m.User = Depends(case_staff), db: Session = 
     meta = records.load_meta(db, students, rules, ref)[students[0]["id"]]
     return {"student": students[0], "meta": meta, "reasons": academics.reasons(students[0], meta, rules, ref),
             "assessment": risk_assessment_out(db, row.id), "interventions": staffdata.load_interventions(db, row.id)}
+
+
+@router.get("/chat-escalations/{conversation_id}", summary="Read an escalated chat trace for an assigned student")
+def chat_escalation(conversation_id: uuid.UUID, user: m.User = Depends(staff_any), db: Session = Depends(get_db)):
+    conversation = load_staff_chat_escalation(db, user, conversation_id)
+    student = db.get(m.Student, conversation.student_id)
+    return {
+        "conversationId": str(conversation.id),
+        "studentId": str(student.id),
+        "studentName": student.full_name,
+        "studentIdentifier": student.student_identifier,
+        "status": conversation.escalation_status,
+        "messages": conversation.messages or [],
+    }
+
+
+@router.post("/chat-escalations/{conversation_id}/reviewed", summary="Acknowledge staff review of an escalated chat")
+def review_chat_escalation(
+    conversation_id: uuid.UUID,
+    user: m.User = Depends(staff_any),
+    db: Session = Depends(get_db),
+):
+    conversation = load_staff_chat_escalation(db, user, conversation_id)
+    mark_chat_escalation_reviewed(db, conversation, user)
+    return {"ok": True, "status": conversation.escalation_status}
 
 
 @router.post("/assignments", summary="Assign one or many students to a staff member (administrators)")
