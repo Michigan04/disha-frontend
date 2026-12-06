@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useStaffStore } from '../stores/staff'
@@ -7,6 +7,7 @@ import { STAFF } from '../data/staff'
 import { initials } from '../utils/staff'
 import Icon from '../components/Icon.vue'
 import BrandMark from '../components/BrandMark.vue'
+import { api } from '../services/api'
 
 const auth = useAuthStore()
 const staff = useStaffStore()
@@ -14,11 +15,29 @@ const router = useRouter()
 
 const newHigh = computed(() => staff.atRisk.filter((r) => r.isNew).length)
 const due = computed(() => staff.followUps.filter((f) => f.due && (auth.role === 'admin' || staff.meta[f.studentId].owner === auth.user?.staffId)).length)
+const unreadNotifications = ref(0)
+let notificationTimer
+let notificationRefreshInProgress = false
+
+async function refreshNotificationCount() {
+  if (notificationRefreshInProgress) return
+  notificationRefreshInProgress = true
+
+  try {
+    const notifications = await api.get('/notifications')
+    unreadNotifications.value = notifications.filter((notification) => !notification.read).length
+  } catch {
+    // Keep the last successfully fetched count.
+  } finally {
+    notificationRefreshInProgress = false
+  }
+}
 
 const ALL = [
   { to: '/staff', label: 'Overview', icon: 'grid', roles: ['admin', 'support'], exact: true },
   { to: '/staff/students', label: 'At-risk students', short: 'Students', icon: 'users', roles: ['admin', 'support'], badge: () => newHigh.value },
   { to: '/staff/interventions', label: 'Interventions', icon: 'board', roles: ['admin', 'support'], badge: () => due.value },
+  { to: '/staff/notifications', label: 'Notifications', icon: 'bell', roles: ['admin', 'support', 'instructor'], badge: () => unreadNotifications.value },
   { to: '/staff/course', label: 'My course', icon: 'courses', roles: ['instructor'] },
   { to: '/staff/reports', label: 'Reports', icon: 'chart', roles: ['admin'] },
   { to: '/staff/data', label: 'Data and system', short: 'Data', icon: 'upload', roles: ['admin'] },
@@ -27,6 +46,12 @@ const ALL = [
 ]
 const nav = computed(() => ALL.filter((n) => n.roles.includes(auth.role)))
 const me = computed(() => STAFF[auth.user?.staffId])
+
+onMounted(() => {
+  refreshNotificationCount()
+  notificationTimer = setInterval(refreshNotificationCount, 60000)
+})
+onUnmounted(() => clearInterval(notificationTimer))
 
 function signOut() {
   auth.logout()
