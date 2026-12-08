@@ -1,0 +1,4589 @@
+openapi: 3.1.0
+info:
+  title: Disha API
+  description: 'Backend for **Disha**, the Student Risk Identification and Intervention Platform (IITM BS, Team 026).
+
+
+    Every operation lists its user stories (`x-user-stories`), who may call it (`x-roles`) and every error it can return,
+    with the exact messages as examples. Errors use `{"detail": ...}`.
+
+
+    **Stories.** F1-F15 are the student features from the README; US-04 to US-15 are the staff user stories.
+
+
+    | ID | Story |
+
+    |---|---|
+
+    | F1 | CGPA and terms tracking |
+
+    | F2 | Chatbot that knows the student''s data and the program rules |
+
+    | F3 | Progress tracking, with guidance after a failed course |
+
+    | F4 | Two risk levels (High / Low) |
+
+    | F5 | OPPE eligibility |
+
+    | F6 | Calendar: upcoming meetings |
+
+    | F7 | Chatbot replies in a fixed, validated JSON format |
+
+    | F8 | Today panel |
+
+    | F9 | Course guide |
+
+    | F10 | Study plan for a course failed once |
+
+    | F11 | Predicted score |
+
+    | F12 | Sign-in with roles |
+
+    | F13 | Proactive support (check-in request, staff alerts) |
+
+    | F14 | Chat recovery and follow-up (fallback, staff review of escalations) |
+
+    | F15 | Chat scope guardrails |
+
+    | US-04 | Staff see at-risk students, sorted by urgency, with filters |
+
+    | US-05 | Staff open a student profile: risk reasons, suggested actions |
+
+    | US-06 | Staff log interventions and track follow-ups and outcomes |
+
+    | US-07 | Admin assigns students to staff |
+
+    | US-08 | Admin edits risk and milestone rules, with a preview |
+
+    | US-09 | Admin uploads CSV data with row-by-row checks |
+
+    | US-10 | Admin reads the audit log |
+
+    | US-11 | Admin reports on interventions |
+
+    | US-12 | Instructor sees students referred to their course |
+
+    | US-13 | Program progress overview |
+
+    | US-14 | Admin manages users and access |
+
+    | US-15 | System status and AI controls |'
+  version: 1.1.0
+paths:
+  /api/auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Sign in with email and password
+      operationId: login_api_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenOut'
+        '401':
+          description: Not signed in, or the token is invalid or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: That email and password do not match an account.
+                  value:
+                    detail: That email and password do not match an account.
+        '403':
+          description: The signed-in role cannot call this endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: This account has been deactivated. Ask an administrator.
+                  value:
+                    detail: This account has been deactivated. Ask an administrator.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: <email is not valid>
+                  value:
+                    detail: <email is not valid>
+      x-user-stories:
+      - id: F12
+        story: Sign-in with roles
+      - id: US-14
+        story: Admin manages users and access
+      x-roles: public
+      description: '**User stories:** F12 (Sign-in with roles); US-14 (Admin manages users and access)
+
+
+        **Who can call it:** public
+
+
+        **Error handling:** A 401 here does not sign the browser out; the message is shown under the form. Successful sign-ins
+        are audited.'
+  /api/auth/token:
+    post:
+      tags:
+      - Auth
+      summary: Sign in (form version, used by the Authorize button)
+      operationId: token_api_auth_token_post
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Body_token_api_auth_token_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenOut'
+        '401':
+          description: Not signed in, or the token is invalid or expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: That email and password do not match an account.
+                  value:
+                    detail: That email and password do not match an account.
+        '403':
+          description: The signed-in role cannot call this endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: This account has been deactivated. Ask an administrator.
+                  value:
+                    detail: This account has been deactivated. Ask an administrator.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: <email is not valid>
+                  value:
+                    detail: <email is not valid>
+      x-user-stories:
+      - id: F12
+        story: Sign-in with roles
+      x-roles: public
+      description: '**User stories:** F12 (Sign-in with roles)
+
+
+        **Who can call it:** public
+
+
+        **Error handling:** Form version used by the Swagger Authorize button.'
+  /api/auth/me:
+    get:
+      tags:
+      - Auth
+      summary: The signed-in user
+      operationId: me_api_auth_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F12
+        story: Sign-in with roles
+      x-roles: any signed-in user
+      description: '**User stories:** F12 (Sign-in with roles)
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** A 401 on start-up sends the user back to sign in.'
+  /api/auth/demo-accounts:
+    get:
+      tags:
+      - Auth
+      summary: Seeded demo accounts for the sign-in page (empty unless SHOW_DEMO_ACCOUNTS=true)
+      operationId: demo_accounts_api_auth_demo_accounts_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoAccountsOut'
+      x-user-stories:
+      - id: F12
+        story: Sign-in with roles
+      x-roles: public
+      description: '**User stories:** F12 (Sign-in with roles)
+
+
+        **Who can call it:** public
+
+
+        **Error handling:** Returns {password: null, accounts: []} when SHOW_DEMO_ACCOUNTS=false.'
+  /api/reference:
+    get:
+      tags:
+      - Student
+      - Reference
+      summary: Course catalogue, program rules, staff directory and course content
+      operationId: reference_api_reference_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F1
+        story: CGPA and terms tracking
+      - id: F3
+        story: Progress tracking, with guidance after a failed course
+      - id: F5
+        story: OPPE eligibility
+      - id: F9
+        story: Course guide
+      - id: F11
+        story: Predicted score
+      - id: US-04
+        story: Staff see at-risk students, sorted by urgency, with filters
+      - id: US-05
+        story: 'Staff open a student profile: risk reasons, suggested actions'
+      x-roles: any signed-in user
+      description: '**User stories:** F1 (CGPA and terms tracking); F3 (Progress tracking, with guidance after a failed course);
+        F5 (OPPE eligibility); F9 (Course guide); F11 (Predicted score); US-04 (Staff see at-risk students, sorted by urgency,
+        with filters); US-05 (Staff open a student profile: risk reasons, suggested actions)
+
+
+        **Who can call it:** any signed-in user'
+  /api/me/student:
+    get:
+      tags:
+      - Student
+      summary: 'The signed-in student''s record: attempts, OPPEs, meetings, support'
+      operationId: my_record_api_me_student_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentRecordOut'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No student record is linked to this account.
+                  value:
+                    detail: No student record is linked to this account.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F1
+        story: CGPA and terms tracking
+      - id: F3
+        story: Progress tracking, with guidance after a failed course
+      - id: F4
+        story: Two risk levels (High / Low)
+      - id: F5
+        story: OPPE eligibility
+      - id: F8
+        story: Today panel
+      - id: F11
+        story: Predicted score
+      x-roles: student
+      description: '**User stories:** F1 (CGPA and terms tracking); F3 (Progress tracking, with guidance after a failed course);
+        F4 (Two risk levels (High / Low)); F5 (OPPE eligibility); F8 (Today panel); F11 (Predicted score)
+
+
+        **Who can call it:** student'
+  /api/me/risk:
+    get:
+      tags:
+      - Student
+      summary: The signed-in student's latest stored risk assessment and its factors
+      operationId: my_risk_api_me_risk_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No student record is linked to this account.
+                  value:
+                    detail: No student record is linked to this account.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F4
+        story: Two risk levels (High / Low)
+      x-roles: student
+      description: '**User stories:** F4 (Two risk levels (High / Low))
+
+
+        **Who can call it:** student
+
+
+        **Error handling:** Returns 200 null when no risk assessment has been stored yet.'
+  /api/me/meetings:
+    get:
+      tags:
+      - Student
+      - Meetings
+      summary: Upcoming meetings for the signed-in user (student or staff)
+      operationId: my_meetings_api_me_meetings_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F6
+        story: 'Calendar: upcoming meetings'
+      - id: F8
+        story: Today panel
+      - id: US-04
+        story: Staff see at-risk students, sorted by urgency, with filters
+      x-roles: any signed-in user
+      description: '**User stories:** F6 (Calendar: upcoming meetings); F8 (Today panel); US-04 (Staff see at-risk students,
+        sorted by urgency, with filters)
+
+
+        **Who can call it:** any signed-in user'
+  /api/me/study-plan/{course_id}:
+    get:
+      tags:
+      - Student
+      summary: Ticked study-plan tasks for a course
+      operationId: get_plan_api_me_study_plan__course_id__get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: course_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Course Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyPlanOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No student record is linked to this account.
+                  value:
+                    detail: No student record is linked to this account.
+                e2:
+                  summary: 'Unknown course: <slug>'
+                  value:
+                    detail: 'Unknown course: <slug>'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F10
+        story: Study plan for a course failed once
+      x-roles: student
+      description: '**User stories:** F10 (Study plan for a course failed once)
+
+
+        **Who can call it:** student
+
+
+        **Error handling:** done is null when the plan has never been saved.'
+    put:
+      tags:
+      - Student
+      summary: Save the ticked study-plan tasks for a course
+      operationId: save_plan_api_me_study_plan__course_id__put
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: course_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Course Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StudyPlanIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudyPlanOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No student record is linked to this account.
+                  value:
+                    detail: No student record is linked to this account.
+                e2:
+                  summary: 'Unknown course: <slug>'
+                  value:
+                    detail: 'Unknown course: <slug>'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F10
+        story: Study plan for a course failed once
+      x-roles: student
+      description: '**User stories:** F10 (Study plan for a course failed once)
+
+
+        **Who can call it:** student
+
+
+        **Error handling:** Task keys longer than 32 characters are ignored.'
+  /api/registrations/validate:
+    post:
+      tags:
+      - Student
+      - Registrations
+      summary: Check a set of courses against level, prerequisites and past results
+      operationId: validate_registration_api_registrations_validate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationCheckIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No student record is linked to this account.
+                  value:
+                    detail: No student record is linked to this account.
+                e2:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+                e3:
+                  summary: Term not found.
+                  value:
+                    detail: Term not found.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F3
+        story: Progress tracking, with guidance after a failed course
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      - id: US-05
+        story: 'Staff open a student profile: risk reasons, suggested actions'
+      x-roles: any signed-in user
+      description: '**User stories:** F3 (Progress tracking, with guidance after a failed course); F14 (Chat recovery and
+        follow-up (fallback, staff review of escalations)); US-05 (Staff open a student profile: risk reasons, suggested actions)
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** Rule failures for each course (wrong level, already passed, prerequisite not met, unknown course)
+        are returned as 200 with valid=false and an errors list per course, not as HTTP errors.'
+  /api/notifications:
+    get:
+      tags:
+      - Student
+      - Notifications
+      summary: Notifications for the signed-in user, newest first
+      operationId: notifications_api_notifications_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F13
+        story: Proactive support (check-in request, staff alerts)
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      - id: US-06
+        story: Staff log interventions and track follow-ups and outcomes
+      x-roles: any signed-in user
+      description: '**User stories:** F13 (Proactive support (check-in request, staff alerts)); F14 (Chat recovery and follow-up
+        (fallback, staff review of escalations)); US-06 (Staff log interventions and track follow-ups and outcomes)
+
+
+        **Who can call it:** any signed-in user'
+  /api/notifications/{notification_id}/read:
+    post:
+      tags:
+      - Student
+      - Notifications
+      summary: Mark a notification as read
+      operationId: read_notification_api_notifications__notification_id__read_post
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Notification Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Notification not found.
+                  value:
+                    detail: Notification not found.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F13
+        story: Proactive support (check-in request, staff alerts)
+      x-roles: any signed-in user
+      description: '**User stories:** F13 (Proactive support (check-in request, staff alerts))
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** Also 404 when the notification belongs to someone else.'
+  /api/staff/bootstrap:
+    get:
+      tags:
+      - Staff
+      summary: Everything the staff portal shows, in one call
+      description: 'Students with their staff-only details, interventions, rules, imports, jobs and
+
+        (administrators only) the user list and audit log. Answers 304 when nothing changed.
+
+
+        **User stories:** US-04 (Staff see at-risk students, sorted by urgency, with filters); US-05 (Staff open a student
+        profile: risk reasons, suggested actions); US-06 (Staff log interventions and track follow-ups and outcomes); US-07
+        (Admin assigns students to staff); US-08 (Admin edits risk and milestone rules, with a preview); US-09 (Admin uploads
+        CSV data with row-by-row checks); US-10 (Admin reads the audit log); US-11 (Admin reports on interventions); US-12
+        (Instructor sees students referred to their course); US-13 (Program progress overview); US-15 (System status and AI
+        controls)
+
+
+        **Who can call it:** support, instructor, admin
+
+
+        **Error handling:** Support staff get only their caseload; users, audit, freshness and AI samples are filled for admins
+        only.'
+      operationId: bootstrap_api_staff_bootstrap_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-04
+        story: Staff see at-risk students, sorted by urgency, with filters
+      - id: US-05
+        story: 'Staff open a student profile: risk reasons, suggested actions'
+      - id: US-06
+        story: Staff log interventions and track follow-ups and outcomes
+      - id: US-07
+        story: Admin assigns students to staff
+      - id: US-08
+        story: Admin edits risk and milestone rules, with a preview
+      - id: US-09
+        story: Admin uploads CSV data with row-by-row checks
+      - id: US-10
+        story: Admin reads the audit log
+      - id: US-11
+        story: Admin reports on interventions
+      - id: US-12
+        story: Instructor sees students referred to their course
+      - id: US-13
+        story: Program progress overview
+      - id: US-15
+        story: System status and AI controls
+      x-roles: support, instructor, admin
+  /api/staff/students:
+    get:
+      tags:
+      - Staff
+      summary: Students with their risk level, owner and main reason
+      operationId: list_students_api_staff_students_get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: risk
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: high | low | none
+          title: Risk
+        description: high | low | none
+      - name: level
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: foundation | diploma
+          title: Level
+        description: foundation | diploma
+      - name: owner
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Staff user id, or 'none' for unassigned
+          title: Owner
+        description: Staff user id, or 'none' for unassigned
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Part of a name or roll number
+          title: Search
+        description: Part of a name or roll number
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 500
+          minimum: 1
+          default: 100
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-04
+        story: Staff see at-risk students, sorted by urgency, with filters
+      x-roles: support, admin
+      description: '**User stories:** US-04 (Staff see at-risk students, sorted by urgency, with filters)
+
+
+        **Who can call it:** support, admin
+
+
+        **Error handling:** Support staff see only their caseload, and their owner filter is ignored.'
+  /api/staff/students/{student_id}:
+    get:
+      tags:
+      - Staff
+      summary: One student's full record, staff details, risk assessment and interventions
+      operationId: get_student_api_staff_students__student_id__get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Student Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+                e2:
+                  summary: Student case is not assigned to you.
+                  value:
+                    detail: Student case is not assigned to you.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-05
+        story: 'Staff open a student profile: risk reasons, suggested actions'
+      - id: US-06
+        story: Staff log interventions and track follow-ups and outcomes
+      x-roles: support, admin
+      description: '**User stories:** US-05 (Staff open a student profile: risk reasons, suggested actions); US-06 (Staff
+        log interventions and track follow-ups and outcomes)
+
+
+        **Who can call it:** support, admin
+
+
+        **Error handling:** Support staff get 404, not 403, for students outside their caseload.'
+  /api/staff/chat-escalations/{conversation_id}:
+    get:
+      tags:
+      - Staff
+      summary: Read an escalated chat trace for an assigned student
+      operationId: chat_escalation_api_staff_chat_escalations__conversation_id__get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Chat escalation not found.
+                  value:
+                    detail: Chat escalation not found.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      x-roles: support, instructor, admin
+      description: '**User stories:** F14 (Chat recovery and follow-up (fallback, staff review of escalations))
+
+
+        **Who can call it:** support, instructor, admin
+
+
+        **Error handling:** 404 also when the chat was never escalated or the student is not assigned to the reviewer (admins
+        see all).'
+  /api/staff/chat-escalations/{conversation_id}/reviewed:
+    post:
+      tags:
+      - Staff
+      summary: Acknowledge staff review of an escalated chat
+      operationId: review_chat_escalation_api_staff_chat_escalations__conversation_id__reviewed_post
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Chat escalation not found.
+                  value:
+                    detail: Chat escalation not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: This conversation is not awaiting staff review.
+                  value:
+                    detail: This conversation is not awaiting staff review.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      x-roles: support, instructor, admin
+      description: '**User stories:** F14 (Chat recovery and follow-up (fallback, staff review of escalations))
+
+
+        **Who can call it:** support, instructor, admin'
+  /api/staff/assignments:
+    post:
+      tags:
+      - Staff
+      summary: Assign one or many students to a staff member (administrators)
+      operationId: assign_api_staff_assignments_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Staff member not found.
+                  value:
+                    detail: Staff member not found.
+                e2:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-07
+        story: Admin assigns students to staff
+      x-roles: admin
+      description: '**User stories:** US-07 (Admin assigns students to staff)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** All or nothing: one unknown student rejects the whole batch. Each assignment is audited.'
+  /api/staff/interventions:
+    post:
+      tags:
+      - Staff
+      summary: Log an intervention, or the support an instructor offered
+      operationId: log_intervention_api_staff_interventions_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InterventionIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+                e2:
+                  summary: Student case is not assigned to you.
+                  value:
+                    detail: Student case is not assigned to you.
+                e3:
+                  summary: Referral not found.
+                  value:
+                    detail: Referral not found.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Choose who the student is referred to.
+                  value:
+                    detail: Choose who the student is referred to.
+                e2:
+                  summary: Choose a follow-up date, or set the outcome to Resolved.
+                  value:
+                    detail: Choose a follow-up date, or set the outcome to Resolved.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-06
+        story: Staff log interventions and track follow-ups and outcomes
+      - id: US-12
+        story: Instructor sees students referred to their course
+      x-roles: support, instructor, admin
+      description: '**User stories:** US-06 (Staff log interventions and track follow-ups and outcomes); US-12 (Instructor
+        sees students referred to their course)
+
+
+        **Who can call it:** support, instructor, admin
+
+
+        **Error handling:** A date in the future is set to now. Audited.'
+  /api/staff/students/{student_id}/outcome:
+    put:
+      tags:
+      - Staff
+      summary: Change where a student's case stands
+      operationId: set_outcome_api_staff_students__student_id__outcome_put
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Student Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OutcomeIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+                e2:
+                  summary: Student case is not assigned to you.
+                  value:
+                    detail: Student case is not assigned to you.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-06
+        story: Staff log interventions and track follow-ups and outcomes
+      x-roles: support, admin
+      description: '**User stories:** US-06 (Staff log interventions and track follow-ups and outcomes)
+
+
+        **Who can call it:** support, admin
+
+
+        **Error handling:** If the student has no intervention yet, a placeholder one is created. Audited.'
+  /api/staff/students/{student_id}/shared:
+    post:
+      tags:
+      - Staff
+      summary: Mark a suggested action as shared with the student, or undo it
+      operationId: toggle_shared_api_staff_students__student_id__shared_post
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: student_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Student Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SharedIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Student not found.
+                  value:
+                    detail: Student not found.
+                e2:
+                  summary: Student case is not assigned to you.
+                  value:
+                    detail: Student case is not assigned to you.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-05
+        story: 'Staff open a student profile: risk reasons, suggested actions'
+      x-roles: support, admin
+      description: '**User stories:** US-05 (Staff open a student profile: risk reasons, suggested actions)
+
+
+        **Who can call it:** support, admin
+
+
+        **Error handling:** Calling it again undoes the mark.'
+  /api/rules:
+    get:
+      tags:
+      - Rules
+      summary: The rules in force and their version history
+      operationId: get_rules_api_rules_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-08
+        story: Admin edits risk and milestone rules, with a preview
+      x-roles: support, instructor, admin
+      description: '**User stories:** US-08 (Admin edits risk and milestone rules, with a preview)
+
+
+        **Who can call it:** support, instructor, admin'
+    post:
+      tags:
+      - Rules
+      summary: Apply new rules as the next version and recalculate risk
+      operationId: apply_rules_api_rules_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RulesApplyIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: The rules have problems.
+                  value:
+                    detail:
+                      message: The rules have problems.
+                      problems:
+                      - <problem>
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-08
+        story: Admin edits risk and milestone rules, with a preview
+      - id: US-10
+        story: Admin reads the audit log
+      x-roles: admin
+      description: '**User stories:** US-08 (Admin edits risk and milestone rules, with a preview); US-10 (Admin reads the
+        audit log)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Saves a new rules version, audits it, and recalculates every student''s risk.'
+  /api/rules/preview:
+    post:
+      tags:
+      - Rules
+      summary: 'Check proposed rules: problems, and which students would change level'
+      operationId: preview_rules_api_rules_preview_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RulesIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RulesPreviewOut'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-08
+        story: Admin edits risk and milestone rules, with a preview
+      x-roles: admin
+      description: '**User stories:** US-08 (Admin edits risk and milestone rules, with a preview)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Problems with the proposed rules are returned as 200 in problems[].'
+  /api/imports:
+    get:
+      tags:
+      - Imports
+      summary: Import history, newest first
+      operationId: list_imports_api_imports_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-09
+        story: Admin uploads CSV data with row-by-row checks
+      - id: US-15
+        story: System status and AI controls
+      x-roles: support, instructor, admin
+      description: '**User stories:** US-09 (Admin uploads CSV data with row-by-row checks); US-15 (System status and AI controls)
+
+
+        **Who can call it:** support, instructor, admin'
+  /api/imports/template/{category}:
+    get:
+      tags:
+      - Imports
+      summary: A CSV template for an upload category
+      operationId: import_template_api_imports_template__category__get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: category
+        in: path
+        required: true
+        schema:
+          enum:
+          - results
+          - registrations
+          - scores
+          type: string
+          title: Category
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-09
+        story: Admin uploads CSV data with row-by-row checks
+      x-roles: admin
+      description: '**User stories:** US-09 (Admin uploads CSV data with row-by-row checks)
+
+
+        **Who can call it:** admin'
+  /api/imports/validate:
+    post:
+      tags:
+      - Imports
+      summary: Upload a CSV and check every row. Nothing is applied yet
+      description: 'Returns accepted rows, and rejected rows with their line number and reason.
+
+        Confirm with `POST /api/imports/{importId}/commit`.
+
+
+        **User stories:** US-09 (Admin uploads CSV data with row-by-row checks)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Problems in single rows are returned as 200 in rejected[] with a line number and reason; nothing
+        is written yet. Checked uploads never confirmed are removed after one day.'
+      operationId: validate_import_api_imports_validate_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_validate_import_api_imports_validate_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: File too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: That file is over 5 MB. Split it into smaller files.
+                  value:
+                    detail: That file is over 5 MB. Split it into smaller files.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Choose a .csv file.
+                  value:
+                    detail: Choose a .csv file.
+                e2:
+                  summary: The file is not UTF-8 text. Save it as CSV (UTF-8) and try again.
+                  value:
+                    detail: The file is not UTF-8 text. Save it as CSV (UTF-8) and try again.
+                e3:
+                  summary: <a problem with the whole file, such as wrong headers>
+                  value:
+                    detail: <a problem with the whole file, such as wrong headers>
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-09
+        story: Admin uploads CSV data with row-by-row checks
+      x-roles: admin
+  /api/imports/{import_id}/commit:
+    post:
+      tags:
+      - Imports
+      summary: Apply a checked upload, then recalculate risk
+      operationId: commit_import_api_imports__import_id__commit_post
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: import_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Import Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Import not found.
+                  value:
+                    detail: Import not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: This upload has already been applied or has failed.
+                  value:
+                    detail: This upload has already been applied or has failed.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '500':
+          description: Server error; changes were rolled back
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: The upload could not be applied. Nothing was changed.
+                  value:
+                    detail: The upload could not be applied. Nothing was changed.
+      x-user-stories:
+      - id: US-09
+        story: Admin uploads CSV data with row-by-row checks
+      - id: US-10
+        story: Admin reads the audit log
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** US-09 (Admin uploads CSV data with row-by-row checks); US-10 (Admin reads the audit
+        log); US-15 (System status and AI controls)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** On 500 the changes are rolled back and the import is marked failed. On success risk is recalculated.'
+  /api/admin/academic-documents:
+    get:
+      tags:
+      - Admin
+      summary: List academic knowledge documents
+      operationId: list_academic_documents_api_admin_academic_documents_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules); US-15 (System status
+        and AI controls)
+
+
+        **Who can call it:** admin'
+  /api/admin/academic-documents/preview:
+    post:
+      tags:
+      - Admin
+      summary: Preview extracted PDF text before indexing
+      operationId: preview_academic_document_api_admin_academic_documents_preview_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_preview_academic_document_api_admin_academic_documents_preview_post'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Academic document not found.
+                  value:
+                    detail: Academic document not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Version metadata must match the selected academic document.
+                  value:
+                    detail: Version metadata must match the selected academic document.
+                e2:
+                  summary: This PDF is already listed as '<title>' (version <n>, <status>).
+                  value:
+                    detail: This PDF is already listed as '<title>' (version <n>, <status>).
+        '413':
+          description: File too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: That PDF is over 25 MB.
+                  value:
+                    detail: That PDF is over 25 MB.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Enter a document title of 255 characters or fewer.
+                  value:
+                    detail: Enter a document title of 255 characters or fewer.
+                e2:
+                  summary: Choose a valid document type.
+                  value:
+                    detail: Choose a valid document type.
+                e3:
+                  summary: Enter General or a specific academic term of 128 characters or fewer.
+                  value:
+                    detail: Enter General or a specific academic term of 128 characters or fewer.
+                e4:
+                  summary: Student Handbooks must use General scope.
+                  value:
+                    detail: Student Handbooks must use General scope.
+                e5:
+                  summary: Grading Documents must be associated with a specific academic term.
+                  value:
+                    detail: Grading Documents must be associated with a specific academic term.
+                e6:
+                  summary: Choose a PDF file.
+                  value:
+                    detail: Choose a PDF file.
+                e7:
+                  summary: <the PDF could not be read or has no extractable text>
+                  value:
+                    detail: <the PDF could not be read or has no extractable text>
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules); US-15 (System status
+        and AI controls)
+
+
+        **Who can call it:** admin'
+  /api/admin/academic-documents/index:
+    post:
+      tags:
+      - Admin
+      summary: Index a PDF after an administrator confirms its preview
+      operationId: index_academic_document_api_admin_academic_documents_index_post
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_index_academic_document_api_admin_academic_documents_index_post'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Academic document not found.
+                  value:
+                    detail: Academic document not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Version metadata must match the selected academic document.
+                  value:
+                    detail: Version metadata must match the selected academic document.
+                e2:
+                  summary: This PDF is already listed as '<title>' (version <n>, <status>).
+                  value:
+                    detail: This PDF is already listed as '<title>' (version <n>, <status>).
+                e3:
+                  summary: The selected PDF changed after preview. Preview it again before indexing.
+                  value:
+                    detail: The selected PDF changed after preview. Preview it again before indexing.
+                e4:
+                  summary: The new version was indexed but could not be activated because another document in this scope changed
+                    concurrently. The previous version remains available.
+                  value:
+                    detail: The new version was indexed but could not be activated because another document in this scope
+                      changed concurrently. The previous version remains available.
+        '413':
+          description: File too large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: That PDF is over 25 MB.
+                  value:
+                    detail: That PDF is over 25 MB.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Enter a document title of 255 characters or fewer.
+                  value:
+                    detail: Enter a document title of 255 characters or fewer.
+                e2:
+                  summary: Choose a valid document type.
+                  value:
+                    detail: Choose a valid document type.
+                e3:
+                  summary: Enter General or a specific academic term of 128 characters or fewer.
+                  value:
+                    detail: Enter General or a specific academic term of 128 characters or fewer.
+                e4:
+                  summary: Student Handbooks must use General scope.
+                  value:
+                    detail: Student Handbooks must use General scope.
+                e5:
+                  summary: Grading Documents must be associated with a specific academic term.
+                  value:
+                    detail: Grading Documents must be associated with a specific academic term.
+                e6:
+                  summary: Choose a PDF file.
+                  value:
+                    detail: Choose a PDF file.
+                e7:
+                  summary: <the PDF could not be read or has no extractable text>
+                  value:
+                    detail: <the PDF could not be read or has no extractable text>
+        '500':
+          description: Server error; changes were rolled back
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: 'Indexing failed: <reason> The failure is recorded in Academic Knowledge.'
+                  value:
+                    detail: 'Indexing failed: <reason> The failure is recorded in Academic Knowledge.'
+                e2:
+                  summary: The new version was indexed but could not be activated. The previous version remains available;
+                    retry activation from the document list.
+                  value:
+                    detail: The new version was indexed but could not be activated. The previous version remains available;
+                      retry activation from the document list.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      - id: US-10
+        story: Admin reads the audit log
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules); US-10 (Admin reads
+        the audit log); US-15 (System status and AI controls)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** A failed indexing run is saved as a failed document and audited.'
+  /api/admin/academic-documents/{document_id}:
+    patch:
+      tags:
+      - Admin
+      summary: Activate or archive an academic knowledge document
+      operationId: update_academic_document_api_admin_academic_documents__document_id__patch
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcademicDocumentState'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Academic document not found.
+                  value:
+                    detail: Academic document not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Only ready, non-archived documents can be activated.
+                  value:
+                    detail: Only ready, non-archived documents can be activated.
+                e2:
+                  summary: Another document in this scope was activated concurrently. Refresh and try again.
+                  value:
+                    detail: Another document in this scope was activated concurrently. Refresh and try again.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Choose whether to activate or archive this document.
+                  value:
+                    detail: Choose whether to activate or archive this document.
+                e2:
+                  summary: An archived document cannot be activated.
+                  value:
+                    detail: An archived document cannot be activated.
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules); US-15 (System status
+        and AI controls)
+
+
+        **Who can call it:** admin'
+  /api/admin/users:
+    get:
+      tags:
+      - Admin
+      summary: Staff accounts
+      operationId: list_users_api_admin_users_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-14
+        story: Admin manages users and access
+      x-roles: admin
+      description: '**User stories:** US-14 (Admin manages users and access)
+
+
+        **Who can call it:** admin'
+    post:
+      tags:
+      - Admin
+      summary: Create a staff account
+      operationId: create_user_api_admin_users_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: An account with this email already exists.
+                  value:
+                    detail: An account with this email already exists.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-14
+        story: Admin manages users and access
+      - id: US-10
+        story: Admin reads the audit log
+      x-roles: admin
+      description: '**User stories:** US-14 (Admin manages users and access); US-10 (Admin reads the audit log)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Audited.'
+  /api/admin/users/{user_id}:
+    patch:
+      tags:
+      - Admin
+      summary: Change a staff member's role, or deactivate or reactivate the account
+      operationId: update_user_api_admin_users__user_id__patch
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: User not found.
+                  value:
+                    detail: User not found.
+        '409':
+          description: Conflict with the current state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: You cannot change your own role or deactivate your own account.
+                  value:
+                    detail: You cannot change your own role or deactivate your own account.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: A staff account cannot be turned into a student account.
+                  value:
+                    detail: A staff account cannot be turned into a student account.
+      x-user-stories:
+      - id: US-14
+        story: Admin manages users and access
+      - id: US-10
+        story: Admin reads the audit log
+      x-roles: admin
+      description: '**User stories:** US-14 (Admin manages users and access); US-10 (Admin reads the audit log)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Student accounts also give 404. Audited.'
+  /api/admin/audit:
+    get:
+      tags:
+      - Admin
+      summary: Audit log, newest first
+      operationId: audit_log_api_admin_audit_get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: actor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: User id
+          title: Actor
+        description: User id
+      - name: student
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Student id
+          title: Student
+        description: Student id
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Since
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Until
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 200
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: The actor filter must be a user id.
+                  value:
+                    detail: The actor filter must be a user id.
+      x-user-stories:
+      - id: US-10
+        story: Admin reads the audit log
+      x-roles: admin
+      description: '**User stories:** US-10 (Admin reads the audit log)
+
+
+        **Who can call it:** admin'
+  /api/admin/settings/llm:
+    put:
+      tags:
+      - Admin
+      summary: Switch the language model for student messages on or off
+      operationId: set_llm_api_admin_settings_llm_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LlmIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-15
+        story: System status and AI controls
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      x-roles: admin
+      description: '**User stories:** US-15 (System status and AI controls); F2 (Chatbot that knows the student''s data and
+        the program rules)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Audited.'
+  /api/admin/ai-samples/{sample_id}:
+    put:
+      tags:
+      - Admin
+      summary: Flag a sample AI message as wrong, or clear the flag
+      operationId: flag_ai_sample_api_admin_ai_samples__sample_id__put
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: sample_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Sample Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Sample message not found.
+                  value:
+                    detail: Sample message not found.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** US-15 (System status and AI controls)
+
+
+        **Who can call it:** admin
+
+
+        **Error handling:** Audited.'
+  /api/admin/jobs:
+    get:
+      tags:
+      - Admin
+      summary: Recent system jobs
+      operationId: jobs_api_admin_jobs_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** US-15 (System status and AI controls)
+
+
+        **Who can call it:** admin'
+  /api/admin/recalculate:
+    post:
+      tags:
+      - Admin
+      summary: Recalculate every student's risk now
+      operationId: recalculate_api_admin_recalculate_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: US-08
+        story: Admin edits risk and milestone rules, with a preview
+      - id: US-04
+        story: Staff see at-risk students, sorted by urgency, with filters
+      - id: US-15
+        story: System status and AI controls
+      x-roles: admin
+      description: '**User stories:** US-08 (Admin edits risk and milestone rules, with a preview); US-04 (Staff see at-risk
+        students, sorted by urgency, with filters); US-15 (System status and AI controls)
+
+
+        **Who can call it:** admin'
+  /api/chat/status:
+    get:
+      tags:
+      - Chat
+      summary: Whether live model chat is configured
+      operationId: status_api_chat_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      x-roles: any signed-in user
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules)
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** The frontend treats any failure as live=false and uses its built-in responder.'
+  /api/chat:
+    post:
+      tags:
+      - Chat
+      summary: Ask the assistant a question
+      operationId: chat_api_chat_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Chat conversation not found or expired.
+                  value:
+                    detail: Chat conversation not found or expired.
+        '422':
+          description: 'Validation error: schema errors (a list) or a business-rule message'
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/HTTPValidationError'
+                - $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Each user message must contain text.
+                  value:
+                    detail: Each user message must contain text.
+                e2:
+                  summary: Chat messages cannot be longer than 4,000 characters.
+                  value:
+                    detail: Chat messages cannot be longer than 4,000 characters.
+                e3:
+                  summary: Ask a question to continue.
+                  value:
+                    detail: Ask a question to continue.
+        '502':
+          description: An upstream dependency failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: <LangGraph workflow or MCP tool failure>
+                  value:
+                    detail: <LangGraph workflow or MCP tool failure>
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No language model is configured (set OLLAMA_MODEL or OPENROUTER_API_KEY).
+                  value:
+                    detail: No language model is configured (set OLLAMA_MODEL or OPENROUTER_API_KEY).
+                e2:
+                  summary: The language model is switched off by the administrator.
+                  value:
+                    detail: The language model is switched off by the administrator.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F2
+        story: Chatbot that knows the student's data and the program rules
+      - id: F7
+        story: Chatbot replies in a fixed, validated JSON format
+      - id: F13
+        story: Proactive support (check-in request, staff alerts)
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      - id: F15
+        story: Chat scope guardrails
+      x-roles: any signed-in user
+      description: '**User stories:** F2 (Chatbot that knows the student''s data and the program rules); F7 (Chatbot replies
+        in a fixed, validated JSON format); F13 (Proactive support (check-in request, staff alerts)); F14 (Chat recovery and
+        follow-up (fallback, staff review of escalations)); F15 (Chat scope guardrails)
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** On 503 the frontend answers with its built-in rule-based responder; questions the guardrail marks
+        out of scope skip the 503 check. An invalid model reply is retried once, then a validated fallback is returned as
+        200 with execution.fallback=true. Low-confidence answers are escalated to staff.'
+  /api/chat/conversations/{conversation_id}:
+    get:
+      tags:
+      - Chat
+      summary: Resume the signed-in user's chat conversation
+      operationId: get_conversation_api_chat_conversations__conversation_id__get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Conversation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Chat conversation not found or expired.
+                  value:
+                    detail: Chat conversation not found or expired.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      x-roles: any signed-in user
+      description: '**User stories:** F14 (Chat recovery and follow-up (fallback, staff review of escalations))
+
+
+        **Who can call it:** any signed-in user
+
+
+        **Error handling:** Also 404 for another user''s conversation.'
+  /api/chat/conversations:
+    get:
+      tags:
+      - Chat
+      summary: List the signed-in user's saved chat conversations
+      operationId: get_conversations_api_chat_conversations_get
+      security:
+      - OAuth2PasswordBearer: []
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      x-user-stories:
+      - id: F14
+        story: Chat recovery and follow-up (fallback, staff review of escalations)
+      x-roles: any signed-in user
+      description: '**User stories:** F14 (Chat recovery and follow-up (fallback, staff review of escalations))
+
+
+        **Who can call it:** any signed-in user'
+  /api/chat/support-request:
+    post:
+      tags:
+      - Chat
+      summary: Ask the support team to contact the signed-in student
+      operationId: request_support_api_chat_support_request_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The signed-in role cannot call this endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Only students can request a support check-in.
+                  value:
+                    detail: Only students can request a support check-in.
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: Student record not found.
+                  value:
+                    detail: Student record not found.
+        '503':
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              examples:
+                e1:
+                  summary: No support staff are available to receive this request.
+                  value:
+                    detail: No support staff are available to receive this request.
+      security:
+      - OAuth2PasswordBearer: []
+      x-user-stories:
+      - id: F13
+        story: Proactive support (check-in request, staff alerts)
+      x-roles: any signed-in user
+      description: '**User stories:** F13 (Proactive support (check-in request, staff alerts))
+
+
+        **Who can call it:** any signed-in user'
+  /api/health:
+    get:
+      tags:
+      - System
+      summary: Is the API up and can it reach the database?
+      operationId: health_api_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '503':
+          description: The database cannot be reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthError'
+      x-user-stories:
+      - id: US-15
+        story: System status and AI controls
+      x-roles: public
+      description: '**User stories:** US-15 (System status and AI controls)
+
+
+        **Who can call it:** public'
+components:
+  schemas:
+    AcademicAssessmentCourseOut:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        credits:
+          type: integer
+          title: Credits
+        state:
+          type: string
+          title: State
+        grade:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Grade
+        failed_attempts:
+          type: integer
+          minimum: 0.0
+          title: Failed Attempts
+        is_current_term:
+          type: boolean
+          title: Is Current Term
+        predicted_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Predicted Score
+        predicted_grade:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Predicted Grade
+        official_result:
+          anyOf:
+          - $ref: '#/components/schemas/OfficialResultOut'
+          - type: 'null'
+        recorded_assessments:
+          $ref: '#/components/schemas/RecordedAssessmentsOut'
+        prediction_provenance:
+          $ref: '#/components/schemas/PredictionProvenanceOut'
+        academic_policy:
+          anyOf:
+          - $ref: '#/components/schemas/NormalizedAcademicPolicyOut'
+          - type: 'null'
+        policy_result:
+          $ref: '#/components/schemas/PolicyResultOut'
+        eligibility:
+          $ref: '#/components/schemas/EligibilityOut'
+        current_standing:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Current Standing
+        is_provisional:
+          type: boolean
+          title: Is Provisional
+        missing_assessments:
+          items:
+            type: string
+          type: array
+          title: Missing Assessments
+        assumptions:
+          items:
+            type: string
+          type: array
+          title: Assumptions
+        policy_provenance:
+          items:
+            $ref: '#/components/schemas/PolicyProvenanceOut'
+          type: array
+          title: Policy Provenance
+        guide_available:
+          type: boolean
+          title: Guide Available
+        study_plan_available:
+          type: boolean
+          title: Study Plan Available
+      type: object
+      required:
+      - id
+      - name
+      - credits
+      - state
+      - grade
+      - failed_attempts
+      - is_current_term
+      - predicted_score
+      - predicted_grade
+      - official_result
+      - recorded_assessments
+      - prediction_provenance
+      - academic_policy
+      - policy_result
+      - eligibility
+      - current_standing
+      - is_provisional
+      - missing_assessments
+      - assumptions
+      - policy_provenance
+      - guide_available
+      - study_plan_available
+      title: AcademicAssessmentCourseOut
+    AcademicDocumentState:
+      properties:
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+        archived:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Archived
+      type: object
+      title: AcademicDocumentState
+    AggregationRuleOut:
+      properties:
+        best_n:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Best N
+        of:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Of
+      additionalProperties: true
+      type: object
+      title: AggregationRuleOut
+    AssessmentAttemptOut:
+      properties:
+        courseId:
+          type: string
+          title: Courseid
+        term:
+          type: string
+          title: Term
+        grade:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Grade
+        inProgress:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Inprogress
+        week:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Week
+        weeks:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Weeks
+        assignmentAverageRecorded:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Assignmentaveragerecorded
+        assignmentCount:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Assignmentcount
+        assignmentAvg:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Assignmentavg
+        quiz1:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quiz1
+        quiz2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quiz2
+        midterm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Midterm
+        endterm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Endterm
+        oppe1:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Oppe1
+        oppe2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Oppe2
+        weekly_assignments:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/RecordedAssessmentOut'
+            type: array
+          - type: 'null'
+          title: Weekly Assignments
+        assessment_records:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/RecordedAssessmentOut'
+            type: array
+          - type: 'null'
+          title: Assessment Records
+      additionalProperties: true
+      type: object
+      required:
+      - courseId
+      - term
+      title: AssessmentAttemptOut
+    AssessmentComponentOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        weight:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
+        aggregation:
+          anyOf:
+          - type: string
+          - $ref: '#/components/schemas/AggregationRuleOut'
+          - type: 'null'
+          title: Aggregation
+        missing_score:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Missing Score
+      additionalProperties: true
+      type: object
+      required:
+      - key
+      title: AssessmentComponentOut
+    AssignIn:
+      properties:
+        studentIds:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Studentids
+        owner:
+          type: string
+          title: Owner
+          description: Staff user id
+        reason:
+          type: string
+          minLength: 1
+          title: Reason
+      type: object
+      required:
+      - studentIds
+      - owner
+      - reason
+      title: AssignIn
+    Body_index_academic_document_api_admin_academic_documents_index_post:
+      properties:
+        title:
+          type: string
+          title: Title
+        document_type:
+          type: string
+          title: Document Type
+        academic_term:
+          type: string
+          title: Academic Term
+        expected_sha256:
+          type: string
+          title: Expected Sha256
+        replace_document_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Replace Document Id
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - title
+      - document_type
+      - academic_term
+      - expected_sha256
+      - file
+      title: Body_index_academic_document_api_admin_academic_documents_index_post
+    Body_preview_academic_document_api_admin_academic_documents_preview_post:
+      properties:
+        title:
+          type: string
+          title: Title
+        document_type:
+          type: string
+          title: Document Type
+        academic_term:
+          type: string
+          title: Academic Term
+        replace_document_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Replace Document Id
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - title
+      - document_type
+      - academic_term
+      - file
+      title: Body_preview_academic_document_api_admin_academic_documents_preview_post
+    Body_token_api_auth_token_post:
+      properties:
+        grant_type:
+          anyOf:
+          - type: string
+            pattern: ^password$
+          - type: 'null'
+          title: Grant Type
+        username:
+          type: string
+          title: Username
+        password:
+          type: string
+          format: password
+          title: Password
+        scope:
+          type: string
+          title: Scope
+          default: ''
+        client_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Client Id
+        client_secret:
+          anyOf:
+          - type: string
+          - type: 'null'
+          format: password
+          title: Client Secret
+      type: object
+      required:
+      - username
+      - password
+      title: Body_token_api_auth_token_post
+    Body_validate_import_api_imports_validate_post:
+      properties:
+        category:
+          type: string
+          enum:
+          - results
+          - registrations
+          - scores
+          title: Category
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - category
+      - file
+      title: Body_validate_import_api_imports_validate_post
+    BonusCalculationOut:
+      properties:
+        condition:
+          type: string
+          title: Condition
+        status:
+          type: string
+          enum:
+          - pending
+          - applies
+          - does_not_apply
+          title: Status
+        marks:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Marks
+        cap:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cap
+      type: object
+      required:
+      - condition
+      - status
+      - marks
+      title: BonusCalculationOut
+    BonusRuleOut:
+      properties:
+        condition:
+          type: string
+          title: Condition
+        marks:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Marks
+        cap:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cap
+      additionalProperties: true
+      type: object
+      required:
+      - condition
+      title: BonusRuleOut
+    CalculationComponentOut:
+      properties:
+        key:
+          type: string
+          title: Key
+        weight_percent:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Percent
+        recorded_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Recorded Score
+        weighted_contribution:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weighted Contribution
+        status:
+          type: string
+          enum:
+          - recorded
+          - missing
+          title: Status
+        source:
+          type: string
+          title: Source
+      type: object
+      required:
+      - key
+      - weight_percent
+      - recorded_score
+      - status
+      - source
+      title: CalculationComponentOut
+    ChatIn:
+      properties:
+        system:
+          type: string
+          title: System
+        messages:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Messages
+        context:
+          additionalProperties: true
+          type: object
+          title: Context
+          default: {}
+        response_schema:
+          additionalProperties: true
+          type: object
+          title: Response Schema
+          default: {}
+        conversation_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Conversation Id
+      type: object
+      required:
+      - system
+      - messages
+      title: ChatIn
+    DemoAccount:
+      properties:
+        email:
+          type: string
+          title: Email
+        name:
+          type: string
+          title: Name
+        role:
+          type: string
+          enum:
+          - student
+          - support
+          - instructor
+          - admin
+          title: Role
+        note:
+          type: string
+          title: Note
+          default: ''
+      type: object
+      required:
+      - email
+      - name
+      - role
+      title: DemoAccount
+    DemoAccountsOut:
+      properties:
+        password:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Password
+        accounts:
+          items:
+            $ref: '#/components/schemas/DemoAccount'
+          type: array
+          title: Accounts
+          default: []
+      type: object
+      title: DemoAccountsOut
+    EligibilityOut:
+      properties:
+        status:
+          type: string
+          enum:
+          - eligible
+          - not_eligible
+          - pending
+          - unknown
+          - not_specified
+          title: Status
+        requirements:
+          items:
+            $ref: '#/components/schemas/EligibilityRequirementOut'
+          type: array
+          title: Requirements
+      type: object
+      required:
+      - status
+      - requirements
+      title: EligibilityOut
+    EligibilityRequirementOut:
+      properties:
+        condition:
+          type: string
+          title: Condition
+        status:
+          type: string
+          enum:
+          - met
+          - not_met
+          - pending
+          title: Status
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      type: object
+      required:
+      - condition
+      - status
+      - reason
+      title: EligibilityRequirementOut
+    FlagIn:
+      properties:
+        flagged:
+          type: boolean
+          title: Flagged
+      type: object
+      required:
+      - flagged
+      title: FlagIn
+    GradeMappingOut:
+      properties:
+        grade:
+          type: string
+          title: Grade
+        min:
+          type: number
+          title: Min
+      type: object
+      required:
+      - grade
+      - min
+      title: GradeMappingOut
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    InterventionIn:
+      properties:
+        studentId:
+          type: string
+          title: Studentid
+        courseId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Courseid
+        reason:
+          type: string
+          title: Reason
+          default: general
+        type:
+          type: string
+          enum:
+          - call
+          - email
+          - meeting
+          - referral
+          title: Type
+        at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: At
+        notes:
+          type: string
+          minLength: 1
+          title: Notes
+        referralTo:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Referralto
+        followUp:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Followup
+        outcome:
+          type: string
+          enum:
+          - not_contacted
+          - in_progress
+          - no_response
+          - escalated
+          - resolved
+          title: Outcome
+          default: in_progress
+      type: object
+      required:
+      - studentId
+      - type
+      - notes
+      title: InterventionIn
+    LlmIn:
+      properties:
+        enabled:
+          type: boolean
+          title: Enabled
+      type: object
+      required:
+      - enabled
+      title: LlmIn
+    LoginIn:
+      properties:
+        email:
+          type: string
+          minLength: 1
+          title: Email
+          examples:
+          - admin@disha.demo
+        password:
+          type: string
+          minLength: 1
+          title: Password
+          examples:
+          - disha123
+      type: object
+      required:
+      - email
+      - password
+      title: LoginIn
+    MeetingRecordOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        title:
+          type: string
+          title: Title
+        start:
+          type: string
+          format: date-time
+          title: Start
+        end:
+          type: string
+          format: date-time
+          title: End
+        link:
+          type: string
+          title: Link
+        organizer:
+          type: string
+          title: Organizer
+        location:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Location
+        important:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Important
+      type: object
+      required:
+      - id
+      - title
+      - start
+      - end
+      - link
+      - organizer
+      title: MeetingRecordOut
+    MilestoneRule:
+      properties:
+        byTerm:
+          type: integer
+          minimum: 1.0
+          title: Byterm
+        courses:
+          type: integer
+          minimum: 0.0
+          title: Courses
+        projects:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Projects
+      type: object
+      required:
+      - byTerm
+      - courses
+      title: MilestoneRule
+    MissingAssessmentDetailOut:
+      properties:
+        assessment:
+          type: string
+          title: Assessment
+        status:
+          type: string
+          const: unknown
+          title: Status
+        possible_states:
+          items:
+            type: string
+            enum:
+            - not_attempted
+            - not_yet_available
+            - not_applicable
+          type: array
+          title: Possible States
+        reason:
+          type: string
+          title: Reason
+      type: object
+      required:
+      - assessment
+      - status
+      - possible_states
+      - reason
+      title: MissingAssessmentDetailOut
+    NormalizedAcademicPolicyOut:
+      properties:
+        course_id:
+          type: string
+          title: Course Id
+        course_name:
+          type: string
+          title: Course Name
+        term:
+          type: string
+          title: Term
+        components:
+          items:
+            $ref: '#/components/schemas/AssessmentComponentOut'
+          type: array
+          title: Components
+        formula:
+          type: string
+          title: Formula
+        provenance:
+          items:
+            $ref: '#/components/schemas/PolicyProvenanceOut'
+          type: array
+          title: Provenance
+        source_text:
+          type: string
+          title: Source Text
+        provisional_formula:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provisional Formula
+        eligibility:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/PolicyConditionOut'
+            type: array
+          - type: 'null'
+          title: Eligibility
+        bonus_rules:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/BonusRuleOut'
+            type: array
+          - type: 'null'
+          title: Bonus Rules
+        pass_threshold:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Pass Threshold
+        maximum_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Maximum Score
+        grade_mapping:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/GradeMappingOut'
+            type: array
+          - type: 'null'
+          title: Grade Mapping
+      additionalProperties: true
+      type: object
+      required:
+      - course_id
+      - course_name
+      - term
+      - components
+      - formula
+      - provenance
+      - source_text
+      title: NormalizedAcademicPolicyOut
+    OfficialResultOut:
+      properties:
+        grade:
+          type: string
+          title: Grade
+        term:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Term
+        is_official:
+          type: boolean
+          const: true
+          title: Is Official
+      type: object
+      required:
+      - grade
+      - term
+      - is_official
+      title: OfficialResultOut
+    OppeCriterionOut:
+      properties:
+        label:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Label
+        required:
+          anyOf:
+          - type: boolean
+          - type: integer
+          - type: number
+          - type: 'null'
+          title: Required
+        actual:
+          anyOf:
+          - type: boolean
+          - type: integer
+          - type: number
+          - type: 'null'
+          title: Actual
+        final:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Final
+        finalOn:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Finalon
+      additionalProperties: true
+      type: object
+      title: OppeCriterionOut
+    OppeRecordOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        courseId:
+          type: string
+          title: Courseid
+        title:
+          type: string
+          title: Title
+        date:
+          type: string
+          format: date-time
+          title: Date
+        criteria:
+          items:
+            $ref: '#/components/schemas/OppeCriterionOut'
+          type: array
+          title: Criteria
+        ifNotEligible:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ifnoteligible
+      type: object
+      required:
+      - id
+      - courseId
+      - title
+      - date
+      - criteria
+      title: OppeRecordOut
+    OutcomeIn:
+      properties:
+        outcome:
+          type: string
+          enum:
+          - not_contacted
+          - in_progress
+          - no_response
+          - escalated
+          - resolved
+          title: Outcome
+      type: object
+      required:
+      - outcome
+      title: OutcomeIn
+    PolicyConditionOut:
+      properties:
+        condition:
+          type: string
+          title: Condition
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      additionalProperties: true
+      type: object
+      required:
+      - condition
+      title: PolicyConditionOut
+    PolicyProvenanceOut:
+      properties:
+        document_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Document Id
+        title:
+          type: string
+          title: Title
+        version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Version
+        category:
+          type: string
+          title: Category
+        term:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Term
+        page_start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Page Start
+        page_end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Page End
+        chunk_index:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Chunk Index
+      type: object
+      required:
+      - document_id
+      - title
+      - version
+      - category
+      - term
+      - page_start
+      - page_end
+      - chunk_index
+      title: PolicyProvenanceOut
+    PolicyResultOut:
+      properties:
+        policy_status:
+          type: string
+          enum:
+          - valid
+          - unavailable
+          - ambiguous
+          - inapplicable
+          - not_current
+          title: Policy Status
+        eligibility:
+          $ref: '#/components/schemas/EligibilityOut'
+        current_standing:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Current Standing
+        is_provisional:
+          type: boolean
+          title: Is Provisional
+        predicted_final_score:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Predicted Final Score
+        predicted_grade:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Predicted Grade
+        pass_status:
+          type: string
+          enum:
+          - pass
+          - fail
+          - unknown
+          title: Pass Status
+        official_result:
+          anyOf:
+          - $ref: '#/components/schemas/OfficialResultOut'
+          - type: 'null'
+        missing_assessments:
+          items:
+            type: string
+          type: array
+          title: Missing Assessments
+        missing_policy_inputs:
+          items:
+            type: string
+          type: array
+          title: Missing Policy Inputs
+        missing_assessment_details:
+          items:
+            $ref: '#/components/schemas/MissingAssessmentDetailOut'
+          type: array
+          title: Missing Assessment Details
+        unresolved_conditions:
+          items:
+            type: string
+          type: array
+          title: Unresolved Conditions
+        assumptions:
+          items:
+            type: string
+          type: array
+          title: Assumptions
+        calculation_breakdown:
+          items:
+            $ref: '#/components/schemas/CalculationComponentOut'
+          type: array
+          title: Calculation Breakdown
+        policy_provenance:
+          items:
+            $ref: '#/components/schemas/PolicyProvenanceOut'
+          type: array
+          title: Policy Provenance
+        actual_recorded_assessments:
+          $ref: '#/components/schemas/RecordedAssessmentsOut'
+        policy_error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Policy Error
+        formula:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Formula
+        bonus_rules:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/BonusCalculationOut'
+            type: array
+          - type: 'null'
+          title: Bonus Rules
+      type: object
+      required:
+      - policy_status
+      - eligibility
+      - current_standing
+      - is_provisional
+      - predicted_final_score
+      - predicted_grade
+      - pass_status
+      - official_result
+      - missing_assessments
+      - missing_policy_inputs
+      - missing_assessment_details
+      - unresolved_conditions
+      - assumptions
+      - calculation_breakdown
+      - policy_provenance
+      - actual_recorded_assessments
+      title: PolicyResultOut
+    PredictionProvenanceOut:
+      properties:
+        formula:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Formula
+        components:
+          items:
+            $ref: '#/components/schemas/CalculationComponentOut'
+          type: array
+          title: Components
+        policy_provenance:
+          items:
+            $ref: '#/components/schemas/PolicyProvenanceOut'
+          type: array
+          title: Policy Provenance
+      type: object
+      required:
+      - formula
+      - components
+      - policy_provenance
+      title: PredictionProvenanceOut
+    RecordedAssessmentOut:
+      properties:
+        kind:
+          type: string
+          title: Kind
+        week:
+          type: integer
+          minimum: 0.0
+          title: Week
+        score:
+          type: number
+          title: Score
+        status:
+          type: string
+          const: recorded
+          title: Status
+      type: object
+      required:
+      - kind
+      - week
+      - score
+      - status
+      title: RecordedAssessmentOut
+    RecordedAssessmentsOut:
+      properties:
+        term:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Term
+        assignment_average:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Assignment Average
+        assignment_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Assignment Count
+        quiz1:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quiz1
+        quiz2:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Quiz2
+        endterm:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Endterm
+        weekly_assignments:
+          items:
+            $ref: '#/components/schemas/RecordedAssessmentOut'
+          type: array
+          title: Weekly Assignments
+        assessment_records:
+          items:
+            $ref: '#/components/schemas/RecordedAssessmentOut'
+          type: array
+          title: Assessment Records
+        score_status:
+          type: string
+          enum:
+          - recorded
+          - not_recorded
+          title: Score Status
+        other_scores:
+          additionalProperties:
+            anyOf:
+            - type: integer
+            - type: number
+            - type: 'null'
+          type: object
+          title: Other Scores
+      type: object
+      required:
+      - term
+      - assignment_average
+      - assignment_count
+      - quiz1
+      - quiz2
+      - endterm
+      - weekly_assignments
+      - assessment_records
+      - score_status
+      - other_scores
+      title: RecordedAssessmentsOut
+    RegistrationCheckIn:
+      properties:
+        courseIds:
+          items:
+            type: string
+          type: array
+          title: Courseids
+          description: Course slugs
+          examples:
+          - - stats2
+            - python
+        studentId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Studentid
+          description: 'Staff only: check on behalf of this student'
+        term:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Term
+          description: Term name; defaults to the active term
+          examples:
+          - Sep 2026
+      type: object
+      required:
+      - courseIds
+      title: RegistrationCheckIn
+    RiskChange:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        from:
+          type: string
+          title: From
+        to:
+          type: string
+          title: To
+      type: object
+      required:
+      - id
+      - name
+      - from
+      - to
+      title: RiskChange
+    RulesApplyIn:
+      properties:
+        rules:
+          $ref: '#/components/schemas/RulesIn'
+        reason:
+          type: string
+          minLength: 1
+          title: Reason
+      type: object
+      required:
+      - rules
+      - reason
+      title: RulesApplyIn
+    RulesIn:
+      properties:
+        highFails:
+          type: integer
+          minimum: 1.0
+          title: Highfails
+          examples:
+          - 2
+        lowFails:
+          type: integer
+          minimum: 0.0
+          title: Lowfails
+          examples:
+          - 1
+        oppeMin:
+          type: number
+          title: Oppemin
+          examples:
+          - 40
+        effective:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Effective
+          examples:
+          - Sep 2026
+        milestones:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/MilestoneRule'
+            type: array
+          type: object
+          title: Milestones
+      type: object
+      required:
+      - highFails
+      - lowFails
+      - oppeMin
+      - milestones
+      title: RulesIn
+    RulesPreviewOut:
+      properties:
+        problems:
+          items:
+            type: string
+          type: array
+          title: Problems
+        changes:
+          items:
+            $ref: '#/components/schemas/RiskChange'
+          type: array
+          title: Changes
+      type: object
+      required:
+      - problems
+      - changes
+      title: RulesPreviewOut
+    SharedIn:
+      properties:
+        key:
+          type: string
+          title: Key
+          description: <reason>:<course>:<action>
+        text:
+          type: string
+          title: Text
+          default: ''
+      type: object
+      required:
+      - key
+      title: SharedIn
+    StudentInterventionOut:
+      properties:
+        courseId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Courseid
+        instructor:
+          type: string
+          title: Instructor
+        role:
+          type: string
+          title: Role
+        status:
+          type: string
+          title: Status
+        meetingAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Meetingat
+        link:
+          type: string
+          title: Link
+        reason:
+          type: string
+          title: Reason
+        plan:
+          items:
+            $ref: '#/components/schemas/SupportPlanStepOut'
+          type: array
+          title: Plan
+      type: object
+      required:
+      - courseId
+      - instructor
+      - role
+      - status
+      - meetingAt
+      - link
+      - reason
+      - plan
+      title: StudentInterventionOut
+    StudentRecordOut:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        firstName:
+          type: string
+          title: Firstname
+        rollNo:
+          type: string
+          title: Rollno
+        level:
+          type: string
+          title: Level
+        program:
+          type: string
+          title: Program
+        terms:
+          items:
+            type: string
+          type: array
+          title: Terms
+        admittedFrom:
+          type: string
+          title: Admittedfrom
+        combinedLimit:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Combinedlimit
+        updatedAt:
+          type: string
+          format: date-time
+          title: Updatedat
+        attempts:
+          items:
+            $ref: '#/components/schemas/AssessmentAttemptOut'
+          type: array
+          title: Attempts
+        oppe:
+          items:
+            $ref: '#/components/schemas/OppeRecordOut'
+          type: array
+          title: Oppe
+        meetings:
+          items:
+            $ref: '#/components/schemas/MeetingRecordOut'
+          type: array
+          title: Meetings
+        intervention:
+          anyOf:
+          - $ref: '#/components/schemas/StudentInterventionOut'
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - name
+      - firstName
+      - rollNo
+      - level
+      - program
+      - terms
+      - admittedFrom
+      - combinedLimit
+      - updatedAt
+      - attempts
+      - oppe
+      - meetings
+      title: StudentRecordOut
+    StudyPlanIn:
+      properties:
+        done:
+          items:
+            type: string
+          type: array
+          title: Done
+          description: Ticked task keys, "<week>-<task index>"
+          examples:
+          - - 1-0
+            - 1-1
+      type: object
+      required:
+      - done
+      title: StudyPlanIn
+    StudyPlanOut:
+      properties:
+        done:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Done
+          description: null when the student has never ticked a task
+      type: object
+      required:
+      - done
+      title: StudyPlanOut
+    SupportPlanStepOut:
+      properties:
+        when:
+          type: string
+          title: When
+        what:
+          type: string
+          title: What
+      additionalProperties: true
+      type: object
+      required:
+      - when
+      - what
+      title: SupportPlanStepOut
+    TokenOut:
+      properties:
+        access_token:
+          type: string
+          title: Access Token
+        token_type:
+          type: string
+          title: Token Type
+          default: bearer
+        user:
+          $ref: '#/components/schemas/UserOut'
+      type: object
+      required:
+      - access_token
+      - user
+      title: TokenOut
+    UserCreate:
+      properties:
+        email:
+          type: string
+          minLength: 1
+          title: Email
+        name:
+          type: string
+          minLength: 1
+          title: Name
+        password:
+          type: string
+          minLength: 6
+          title: Password
+        role:
+          type: string
+          enum:
+          - support
+          - instructor
+          - admin
+          title: Role
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        capacity:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Capacity
+        courseId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Courseid
+          description: Course slug, for instructors
+      type: object
+      required:
+      - email
+      - name
+      - password
+      - role
+      title: UserCreate
+    UserOut:
+      properties:
+        id:
+          type: string
+          title: Id
+        email:
+          type: string
+          title: Email
+        name:
+          type: string
+          title: Name
+        role:
+          type: string
+          enum:
+          - student
+          - support
+          - instructor
+          - admin
+          title: Role
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        staffId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Staffid
+          description: Same as id, for staff accounts
+        studentId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Studentid
+          description: The student record, for student accounts
+        courseId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Courseid
+          description: Course slug, for instructors
+      type: object
+      required:
+      - id
+      - email
+      - name
+      - role
+      title: UserOut
+    UserPatch:
+      properties:
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - student
+            - support
+            - instructor
+            - admin
+          - type: 'null'
+          title: Role
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+      type: object
+      title: UserPatch
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    ErrorDetail:
+      title: ErrorDetail
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          anyOf:
+          - type: string
+          - type: object
+          description: A plain message, or (POST /api/rules) {message, problems}
+    HealthError:
+      title: HealthError
+      type: object
+      properties:
+        status:
+          type: string
+          example: error
+        database:
+          type: string
+          example: unreachable
+        error:
+          type: string
+          example: OperationalError
+        host:
+          type: string
+  securitySchemes:
+    OAuth2PasswordBearer:
+      type: oauth2
+      flows:
+        password:
+          scopes: {}
+          tokenUrl: /api/auth/token
+  responses:
+    Unauthorized:
+      description: Not signed in, or the token is invalid or expired
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail: Sign in to continue.
+    Forbidden:
+      description: The signed-in role cannot call this endpoint
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorDetail'
+          example:
+            detail: Your role cannot do this.
+    NotModified:
+      description: 'Not modified: the If-None-Match ETag still matches, so the cached copy is current. No body.'
+      headers:
+        ETag:
+          schema:
+            type: string
+tags:
+- name: Auth
+  description: Sign in and the signed-in user. Use **Authorize** with an email and password to try the other endpoints.
+- name: Reference
+  description: Course catalogue, program rules, staff directory and course content.
+- name: Student
+  description: The signed-in student's own record, risk and study plan.
+- name: Meetings
+  description: Upcoming meetings.
+- name: Registrations
+  description: Course registration checks against prerequisites.
+- name: Notifications
+  description: In-app notifications.
+- name: Staff
+  description: At-risk students, assignments, interventions and case outcomes.
+- name: Rules
+  description: Risk and milestone rules, with a preview before applying.
+- name: Imports
+  description: 'CSV uploads: check, confirm, recalculate.'
+- name: Admin
+  description: Academic knowledge documents, users, audit log, settings and system jobs.
+- name: Chat
+  description: Ask Disha.
+- name: System
+  description: Health check.
+x-user-stories:
+- id: F1
+  story: CGPA and terms tracking
+- id: F2
+  story: Chatbot that knows the student's data and the program rules
+- id: F3
+  story: Progress tracking, with guidance after a failed course
+- id: F4
+  story: Two risk levels (High / Low)
+- id: F5
+  story: OPPE eligibility
+- id: F6
+  story: 'Calendar: upcoming meetings'
+- id: F7
+  story: Chatbot replies in a fixed, validated JSON format
+- id: F8
+  story: Today panel
+- id: F9
+  story: Course guide
+- id: F10
+  story: Study plan for a course failed once
+- id: F11
+  story: Predicted score
+- id: F12
+  story: Sign-in with roles
+- id: F13
+  story: Proactive support (check-in request, staff alerts)
+- id: F14
+  story: Chat recovery and follow-up (fallback, staff review of escalations)
+- id: F15
+  story: Chat scope guardrails
+- id: US-04
+  story: Staff see at-risk students, sorted by urgency, with filters
+- id: US-05
+  story: 'Staff open a student profile: risk reasons, suggested actions'
+- id: US-06
+  story: Staff log interventions and track follow-ups and outcomes
+- id: US-07
+  story: Admin assigns students to staff
+- id: US-08
+  story: Admin edits risk and milestone rules, with a preview
+- id: US-09
+  story: Admin uploads CSV data with row-by-row checks
+- id: US-10
+  story: Admin reads the audit log
+- id: US-11
+  story: Admin reports on interventions
+- id: US-12
+  story: Instructor sees students referred to their course
+- id: US-13
+  story: Program progress overview
+- id: US-14
+  story: Admin manages users and access
+- id: US-15
+  story: System status and AI controls
