@@ -271,7 +271,8 @@ class CoursePrerequisite(Base):
 
 class Registration(Base, Timestamps):
     __tablename__ = "registrations"
-    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", name="uq_registration_student_course_term"),)
+    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", name="uq_registration_student_course_term"),
+                      Index("ix_registrations_term", "academic_term_id", postgresql_using="hash"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
@@ -293,7 +294,8 @@ class RegistrationValidationLog(Base, Timestamps):
 
 class CourseResult(Base):
     __tablename__ = "course_results"
-    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", name="uq_result_student_course_term"),)
+    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", name="uq_result_student_course_term"),
+                      Index("ix_course_results_term", "academic_term_id", postgresql_using="hash"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
@@ -496,7 +498,8 @@ class ChatSupportSignal(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
-    __table_args__ = (Index("ix_audit_logs_action", "action", postgresql_using="hash"), Index("ix_audit_logs_entity_id", "entity_id", postgresql_using="hash"),)
+    __table_args__ = (Index("ix_audit_logs_action", "action", postgresql_using="hash"), Index("ix_audit_logs_entity_id", "entity_id", postgresql_using="hash"),
+                      Index("ix_audit_logs_actor", "actor_user_id", postgresql_using="hash"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(64))
@@ -552,7 +555,8 @@ class StaffProfile(Base):
 class AssessmentScore(Base):
     """In-term scores: weekly assignments (week 1..12) and quiz/OPPE/end-term (week 0)."""
     __tablename__ = "assessment_scores"
-    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", "kind", "week", name="uq_assessment_score"),)
+    __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", "kind", "week", name="uq_assessment_score"),
+                      Index("ix_assessment_scores_term_kind_week", "academic_term_id", "kind", "week"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))

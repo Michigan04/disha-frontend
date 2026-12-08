@@ -4,6 +4,7 @@ Swagger UI is at /api/docs, ReDoc at /api/redoc, the OpenAPI document at /api/op
 (under /api so they also work on Vercel, which only sends /api/... to the backend).
 """
 import os
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -67,10 +68,20 @@ def old_docs_link():
 
 @app.get("/api/health", tags=["System"], summary="Is the API up and can it reach the database?")
 def health():
+    """Also reports the database round trip. Every query costs one, so a page that runs
+    25 queries is 25 round trips: if db_round_trip_ms is high (say over 20 ms), the
+    Vercel function and the Neon database are in different regions. Set "regions" in
+    vercel.json to the Vercel region closest to the Neon project's region."""
     try:
         with engine.connect() as conn:
-            conn.execute(text("select 1"))
+            conn.execute(text("select 1"))  # opens the connection if needed
+            trips = []
+            for _ in range(3):
+                t = time.perf_counter()
+                conn.execute(text("select 1"))
+                trips.append((time.perf_counter() - t) * 1000)
     except Exception as exc:  # report it instead of crashing the (serverless) process
         return JSONResponse({"status": "error", "database": "unreachable", "error": type(exc).__name__,
                              "host": engine.url.host}, status_code=503)
-    return {"status": "ok", "database": engine.url.host}
+    return {"status": "ok", "database": engine.url.host, "db_round_trip_ms": round(min(trips), 1),
+            "function_region": os.environ.get("VERCEL_REGION", "local")}

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import models as m
-from .records import ROLE_OUT, utc
+from .records import ROLE_OUT, all_courses, utc
 
 # ---------- Audit ----------
 
@@ -92,7 +92,7 @@ def intervention_out(iv: m.Intervention, slug_of: dict) -> dict:
 
 
 def load_interventions(db: Session, student_id: uuid.UUID | None = None) -> list[dict]:
-    slug_of = {c.id: c.slug for c in db.scalars(select(m.Course)).all()}
+    slug_of = {c.id: c.slug for c in all_courses(db)}
     q = select(m.Intervention).order_by(m.Intervention.created_at)
     if student_id:
         q = q.where(m.Intervention.student_id == student_id)
