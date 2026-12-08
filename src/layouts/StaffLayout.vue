@@ -24,7 +24,7 @@ async function refreshNotificationCount() {
   notificationRefreshInProgress = true
 
   try {
-    const notifications = await api.get('/notifications')
+    const notifications = await api.cached('/notifications', 30_000)
     unreadNotifications.value = notifications.filter((notification) => !notification.read).length
   } catch {
     // Keep the last successfully fetched count.

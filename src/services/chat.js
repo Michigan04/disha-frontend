@@ -54,7 +54,7 @@ export const MCP_TOOL_LABELS = {
 
 export async function checkChatStatus() {
   try {
-    Object.assign(chatState, await api.get('/chat/status'))
+    Object.assign(chatState, await api.cached('/chat/status'))
   } catch {
     chatState.live = false
   }

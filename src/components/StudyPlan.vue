@@ -21,7 +21,7 @@ const saveError = ref('')
 
 onMounted(async () => {
   try {
-    const res = await api.get(`/me/study-plan/${props.courseId}`)
+    const res = await api.cached(`/me/study-plan/${props.courseId}`)
     if (Array.isArray(res?.done)) {
       done.clear()
       res.done.forEach((k) => done.add(k))
