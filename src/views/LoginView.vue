@@ -27,7 +27,7 @@ const accounts = computed(() => demo.value.accounts.filter((a) => a.role === rol
 
 onMounted(async () => {
   try {
-    demo.value = await api.get('/auth/demo-accounts')
+    demo.value = await api.cached('/auth/demo-accounts', 10 * 60_000)
   } catch {
     /* backend unreachable: the form still works, the error shows on sign-in */
   }

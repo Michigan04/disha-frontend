@@ -14,7 +14,7 @@ async function loadNotifications() {
   loading.value = true
   error.value = ''
   try {
-    notifications.value = await api.get('/notifications')
+    notifications.value = await api.cached('/notifications', 30_000)
   } catch (err) {
     error.value = err.message
   } finally {
