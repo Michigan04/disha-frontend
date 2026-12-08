@@ -15,18 +15,24 @@ const staff = useStaffStore()
 const route = useRoute()
 const router = useRouter()
 const isAdmin = computed(() => auth.role === 'admin')
+// Support staff see their own cases (and unassigned students), never another staff member's.
+const isSupport = computed(() => auth.role === 'support')
+const defaultOwner = () => (isSupport.value ? 'me' : 'all')
 
 const f = reactive({
   q: '',
   risk: String(route.query.risk || 'risk'),
   level: 'all',
   term: 'all',
-  owner: String(route.query.owner || (auth.role === 'support' ? 'me' : 'all')),
+  owner: String(route.query.owner || defaultOwner()),
 })
 watch(() => route.query, (q) => {
   if (q.risk) f.risk = String(q.risk)
   if (q.owner) f.owner = String(q.owner)
 })
+watch(() => f.owner, (o) => {
+  if (isSupport.value && !['me', 'none'].includes(o)) f.owner = 'me'
+}, { immediate: true })
 
 const RISK_FILTERS = [
   { key: 'risk', label: 'High and Low' },
@@ -67,7 +73,7 @@ const counts = computed(() => ({
 }))
 
 function reset() {
-  Object.assign(f, { q: '', risk: 'risk', level: 'all', term: 'all', owner: 'all' })
+  Object.assign(f, { q: '', risk: 'risk', level: 'all', term: 'all', owner: defaultOwner() })
   router.replace({ query: {} })
 }
 
@@ -115,10 +121,10 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
       </label>
       <label><span>Owner</span>
         <select v-model="f.owner">
-          <option value="all">Anyone</option>
-          <option v-if="auth.user.staffId && auth.role === 'support'" value="me">Me</option>
+          <option v-if="!isSupport" value="all">Anyone</option>
+          <option v-if="auth.user.staffId && isSupport" value="me">My cases</option>
           <option value="none">No owner</option>
-          <option v-for="m in SUPPORT_STAFF" :key="m.id" :value="m.id">{{ m.name }}</option>
+          <template v-if="!isSupport"><option v-for="m in SUPPORT_STAFF" :key="m.id" :value="m.id">{{ m.name }}</option></template>
         </select>
       </label>
     </div>
@@ -241,7 +247,7 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin: 16px 0 10px;
+  margin: 20px 0 14px;
 }
 
 .count {
@@ -320,14 +326,20 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 
 .tr {
   display: grid;
-  grid-template-columns: 34px minmax(250px, 1.5fr) 120px minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
-  gap: 14px;
+  /* sel | student | risk | main reason | predicted | owner | case */
+  grid-template-columns: 34px minmax(230px, 1.4fr) 116px minmax(0, 1.15fr) minmax(180px, 1.15fr) minmax(110px, 0.8fr) minmax(130px, 0.9fr);
+  gap: 20px;
   align-items: center;
-  padding: 12px 18px;
+  padding: 16px 20px;
 }
 
 .table:not(:has(.c-sel)) .tr {
-  grid-template-columns: minmax(250px, 1.5fr) 120px minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+  grid-template-columns: minmax(230px, 1.4fr) 116px minmax(0, 1.15fr) minmax(180px, 1.15fr) minmax(110px, 0.8fr) minmax(130px, 0.9fr);
+}
+
+.tr > [role='cell'],
+.tr > [role='columnheader'] {
+  min-width: 0;
 }
 
 .tr + .tr {
@@ -372,7 +384,9 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 
 .c-reason {
   font-size: 0.9375rem;
-  line-height: 1.35;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  max-width: 34ch;
 }
 
 .more {
@@ -382,9 +396,10 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 
 .c-pred {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 8px;
+  grid-template-columns: minmax(40px, 1fr) auto;
+  gap: 4px 10px;
   align-items: center;
+  overflow: hidden;
 }
 
 .pbar {
@@ -419,6 +434,7 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 .pv {
   font-weight: 600;
   font-size: 0.9375rem;
+  white-space: nowrap;
 }
 
 .pv.fail {
@@ -436,6 +452,8 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 
 .c-owner {
   font-size: 0.9375rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .c-case {
