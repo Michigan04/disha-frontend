@@ -46,6 +46,11 @@ async def load_chat_context(url: str, token: str, role: str, intent: str, questi
     from ..services.mcp_client import load_chat_context as load
     return await load(url, token, role, intent, question, term_context=term_context)
 
+
+async def load_chat_context_in_process(user_id: str, role: str, intent: str, question: str, term_context: str = ""):
+    from ..services.mcp_client import load_chat_context_in_process as load
+    return await load(user_id, role, intent, question, term_context=term_context)
+
 router = APIRouter(prefix="/api", tags=["Chat"])
 
 
@@ -106,22 +111,28 @@ async def chat(body: schemas.ChatIn, user: m.User = Depends(current_user), token
         "",
     )
 
+    asker_id = str(getattr(user, "id", ""))
     # Commit conversation setup and release the DB transaction
     # before waiting for the LLM/MCP workflow.
     db.commit()
 
-    async def mcp_context_loader(intent: str) -> dict:
-        return await load_chat_context(
-            settings.mcp_url,
-            token or "",
-            role,
-            intent,
-            question,
-            term_context=previous_user_question,
-        )
-
     from ..services.chat_graph import ChatGraphError
-    from ..services.mcp_client import MCPToolError
+    from ..services.mcp_client import MCPToolError, MCPUnavailable
+
+    # The MCP server runs as its own process locally. Vercel cannot run one beside the
+    # function (and MCP_URL is left empty there), so the same tools are called in-process.
+    async def mcp_context_loader(intent: str) -> dict:
+        if settings.mcp_url:
+            try:
+                return await load_chat_context(
+                    settings.mcp_url, token or "", role, intent, question,
+                    term_context=previous_user_question,
+                )
+            except MCPUnavailable:
+                pass  # the MCP server is not running: use the same tools in-process
+        return await load_chat_context_in_process(
+            asker_id, role, intent, question, term_context=previous_user_question,
+        )
 
     try:
         result = await _chat_graph().ainvoke({
