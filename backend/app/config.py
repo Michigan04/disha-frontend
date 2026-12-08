@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     # If both model providers are unset, the frontend uses its built-in replies.
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = ""
+    # --- Academic RAG embeddings ---
+    embedding_model: str = "nomic-embed-text:v1.5"
+    embedding_dimensions: int = 768
+    embedding_timeout_seconds: int = 60
     openrouter_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
     openrouter_model: str = "mistralai/mistral-small-3.2-24b-instruct"
     mcp_host: str = "127.0.0.1"

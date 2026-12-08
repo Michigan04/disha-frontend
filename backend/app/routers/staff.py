@@ -42,9 +42,23 @@ def _staff_user(db: Session, user_id: str, what: str = "Staff member") -> m.User
     return row
 
 
-def _shared(db: Session) -> dict:
+def _support_student_ids(db: Session, user: m.User) -> list[uuid.UUID]:
+    return list(db.scalars(
+        select(m.Student.id).where(m.Student.assigned_staff_id == user.id)
+    ).all())
+
+
+def _require_support_case(db: Session, user: m.User, student: m.Student) -> None:
+    if records.ROLE_OUT[user.role] == "support" and student.assigned_staff_id != user.id:
+        raise HTTPException(404, "Student case is not assigned to you.")
+
+
+def _shared(db: Session, student_ids: list[uuid.UUID] | None = None) -> dict:
     out = defaultdict(list)
-    for s in db.scalars(select(m.SharedSuggestion).order_by(m.SharedSuggestion.created_at)).all():
+    q = select(m.SharedSuggestion).order_by(m.SharedSuggestion.created_at)
+    if student_ids is not None:
+        q = q.where(m.SharedSuggestion.student_id.in_(student_ids))
+    for s in db.scalars(q).all():
         out[str(s.student_id)].append(s.action_key)
     return dict(out)
 
@@ -55,7 +69,7 @@ def _month(d) -> str:
 
 def freshness(db: Session) -> list[dict]:
     """When each kind of data was last loaded, read from the tables themselves."""
-    active = db.scalar(select(m.AcademicTerm).where(m.AcademicTerm.is_active))
+    active = records.active_term(db)
     term_order = select(m.AcademicTerm.name).order_by(m.AcademicTerm.start_date.desc()).limit(1)
     results = db.scalar(term_order.where(m.AcademicTerm.id.in_(select(m.CourseResult.academic_term_id))))
     regs = db.scalar(term_order.where(m.AcademicTerm.id.in_(select(m.Registration.academic_term_id))))
@@ -91,12 +105,16 @@ def build_bootstrap(db: Session, user: m.User) -> dict:
     role = records.ROLE_OUT[user.role]
     ref = records.reference(db)
     rules = records.current_rules(db)
-    students = records.load_students(db)
+    support_student_ids = _support_student_ids(db, user) if role == "support" else None
+    students = records.load_students(db, support_student_ids if role == "support" else None)
     names = staffdata.user_names(db)
     out = {
         "students": students,
         "meta": records.load_meta(db, students, rules, ref),
-        "interventions": staffdata.load_interventions(db),
+        "interventions": staffdata.load_interventions(
+            db,
+            student_ids=support_student_ids if role == "support" else None,
+        ),
         "rules": rules,
         "ruleHistory": rule_history(db, names),
         "imports": [staffdata.import_out(r, names) for r in db.scalars(
@@ -106,9 +124,8 @@ def build_bootstrap(db: Session, user: m.User) -> dict:
         "users": [],
         "audit": [],
         "llmEnabled": bool(records.get_setting(db, "llm_enabled", True)),
-        "shared": _shared(db),
+        "shared": _shared(db, support_student_ids if role == "support" else None),
         "lastRecalc": _last_recalc(db),
-        "riskTrend": risk.risk_trend(db),
         "freshness": freshness(db) if role == "admin" else [],
         "model": records.get_setting(db, "prediction_model", None),
         "aiSamples": records.get_setting(db, "ai_review_samples", []) if role == "admin" else [],
@@ -124,7 +141,7 @@ def build_bootstrap(db: Session, user: m.User) -> dict:
 def rule_history(db: Session, names: dict) -> list[dict]:
     return [{"version": r.version, "effective": r.effective, "at": r.created_at, "by": names.get(r.created_by, "System"),
              "summary": r.summary, "reason": r.reason}
-            for r in db.scalars(select(m.RuleVersion).order_by(m.RuleVersion.version)).all()]
+            for r in records.rule_versions(db)]
 
 
 @router.get("/students", summary="Students with their risk level, owner and main reason")
@@ -134,11 +151,15 @@ def list_students(
     owner: str | None = Query(None, description="Staff user id, or 'none' for unassigned"),
     search: str | None = Query(None, description="Part of a name or roll number"),
     limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-    _: m.User = Depends(case_staff), db: Session = Depends(get_db),
+    user: m.User = Depends(case_staff), db: Session = Depends(get_db),
 ):
     ref = records.reference(db)
     rules = records.current_rules(db)
-    students = records.load_students(db)
+    role = records.ROLE_OUT[user.role]
+    if role == "support":
+        students = records.load_students(db, _support_student_ids(db, user))
+    else:
+        students = records.load_students(db)
     meta = records.load_meta(db, students, rules, ref)
     rows = []
     for s in students:
@@ -148,7 +169,9 @@ def list_students(
             continue
         if level and s["level"] != level:
             continue
-        if owner and (mt["owner"] or "none") != owner:
+        if role == "support":
+            pass
+        elif owner and (mt["owner"] or "none") != owner:
             continue
         if search and search.lower() not in f"{s['name']} {s['rollNo']}".lower():
             continue
@@ -162,8 +185,9 @@ def list_students(
 
 
 @router.get("/students/{student_id}", summary="One student's full record, staff details, risk assessment and interventions")
-def get_student(student_id: str, _: m.User = Depends(case_staff), db: Session = Depends(get_db)):
+def get_student(student_id: str, user: m.User = Depends(case_staff), db: Session = Depends(get_db)):
     row = _student(db, student_id)
+    _require_support_case(db, user, row)
     ref = records.reference(db)
     rules = records.current_rules(db)
     students = records.load_students(db, [row.id])
@@ -220,6 +244,8 @@ def assign(body: schemas.AssignIn, user: m.User = Depends(admin), db: Session = 
 @router.post("/interventions", summary="Log an intervention, or the support an instructor offered")
 def log_intervention(body: schemas.InterventionIn, user: m.User = Depends(staff_any), db: Session = Depends(get_db)):
     s = _student(db, body.studentId)
+    if records.ROLE_OUT[user.role] == "support":
+        _require_support_case(db, user, s)
     course = db.scalar(select(m.Course).where(m.Course.slug == body.courseId)) if body.courseId else None
     referral = _staff_user(db, body.referralTo, "Referral") if body.referralTo else None
     if body.type == "referral" and referral is None:
@@ -249,6 +275,7 @@ def log_intervention(body: schemas.InterventionIn, user: m.User = Depends(staff_
 @router.put("/students/{student_id}/outcome", summary="Change where a student's case stands")
 def set_outcome(student_id: str, body: schemas.OutcomeIn, user: m.User = Depends(case_staff), db: Session = Depends(get_db)):
     s = _student(db, student_id)
+    _require_support_case(db, user, s)
     latest = db.scalar(select(m.Intervention).where(m.Intervention.student_id == s.id).order_by(m.Intervention.created_at.desc()).limit(1))
     if latest is None:
         status, outcome = staffdata.CASE_IN[body.outcome]
@@ -267,6 +294,7 @@ def set_outcome(student_id: str, body: schemas.OutcomeIn, user: m.User = Depends
 @router.post("/students/{student_id}/shared", summary="Mark a suggested action as shared with the student, or undo it")
 def toggle_shared(student_id: str, body: schemas.SharedIn, user: m.User = Depends(case_staff), db: Session = Depends(get_db)):
     s = _student(db, student_id)
+    _require_support_case(db, user, s)
     row = db.scalar(select(m.SharedSuggestion).where(m.SharedSuggestion.student_id == s.id, m.SharedSuggestion.action_key == body.key))
     if row:
         db.delete(row)

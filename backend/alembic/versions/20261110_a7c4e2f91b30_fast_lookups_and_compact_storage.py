@@ -81,12 +81,25 @@ COMPRESSED = [
     ('interventions', 'description'), ('risk_assessments', 'summary'), ('risk_factors', 'explanation'),
 ]
 
-
 def _lz4_available() -> bool:
-    return bool(op.get_bind().execute(sa.text(
-        "select 1 from pg_settings where name = 'default_toast_compression' and 'lz4' = any(enumvals)")).scalar())
+    context = op.get_context()
 
+    # Offline SQL generation cannot query PostgreSQL settings.
+    # Skip the optional compression optimization in this mode.
+    if context.as_sql:
+        return False
 
+    return bool(
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT 1 FROM pg_settings "
+                "WHERE name = 'default_toast_compression' "
+                "AND 'lz4' = ANY(enumvals)"
+            )
+        )
+        .scalar()
+    )
 def upgrade() -> None:
     op.create_table(
         'data_version',

@@ -7,7 +7,6 @@ import { COURSES, TERM_OUTCOMES } from '../../data/courses'
 import { OUTCOMES } from '../../data/actions'
 import { formatDate, greeting } from '../../utils/dates'
 import Icon from '../../components/Icon.vue'
-import Kpi from '../../components/staff/Kpi.vue'
 import Person from '../../components/staff/Person.vue'
 import TodayCard from '../../components/TodayCard.vue'
 import InterventionForm from '../../components/staff/InterventionForm.vue'
@@ -66,16 +65,10 @@ function save(rec) {
         <p class="where">Course instructor · Sep 2026 term, week 7 of 12</p>
         <h1>{{ greeting() }}, {{ auth.user.name.replace('Prof. ', '').split(' ')[0] }}</h1>
         <p class="summary">{{ course.name }}: {{ referrals.length }} {{ referrals.length === 1 ? 'student has' : 'students have' }} been referred to you by support staff.</p>
+        <p class="facts">{{ takers.length }} students are taking the course this term. Their weekly assignment average is {{ avg }}, and {{ eligiblePct }}% are eligible for OPPE 1 (average {{ staff.rules.oppeMin }} or more).</p>
         <p class="priv"><Icon name="lock" :size="15" /> You see referred students only, and totals for everyone else in the course.</p>
       </header>
       <TodayCard :events="staffEvents(me.id)" />
-    </div>
-
-    <div class="kpis">
-      <Kpi :value="referrals.length" label="Referred to you" sub="By support staff" icon="refer" tone="low" />
-      <Kpi :value="referrals.reduce((s, x) => s + x.support.length, 0)" label="Support recorded" sub="This term" icon="check" tone="ok" />
-      <Kpi :value="`${eligiblePct}%`" label="Eligible for OPPE 1" :sub="`Assignment average ${staff.rules.oppeMin} or more`" icon="oppe" />
-      <Kpi :value="avg" label="Average weekly assignment" :sub="`${takers.length} students this term`" icon="chart" />
     </div>
 
     <p v-if="saved" class="toast" role="status"><Icon name="check" :size="18" /> {{ saved }}</p>
@@ -174,11 +167,10 @@ function save(rec) {
   color: var(--ink-2);
 }
 
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
+.facts {
+  margin-top: 6px;
+  color: var(--ink-2);
+  max-width: 70ch;
 }
 
 .toast {
@@ -335,9 +327,6 @@ function save(rec) {
 @media (max-width: 1100px) {
   .head-row {
     grid-template-columns: 1fr;
-  }
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

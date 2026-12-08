@@ -184,6 +184,11 @@ class LlmIn(BaseModel):
     enabled: bool
 
 
+class AcademicDocumentState(BaseModel):
+    active: bool | None = None
+    archived: bool | None = None
+
+
 # ---------- Chat ----------
 
 class ChatIn(BaseModel):

@@ -101,6 +101,240 @@ def test_student_context_uses_authenticated_mcp_tools(monkeypatch):
     )
 
 
+def test_student_policy_query_uses_the_academic_knowledge_tool(monkeypatch):
+    seen = mock_transport(
+        monkeypatch,
+        {
+            "get_program_rules",
+            "get_my_academic_summary",
+            "search_academic_knowledge",
+        },
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {},
+            "search_academic_knowledge": {
+                "resolved_term": "Sep 2026",
+                "documents": [{
+                    "title": "September grading policy",
+                    "academic_term": "Sep 2026",
+                    "content": "The assessment rule.",
+                }],
+            },
+        },
+    )
+
+    context = asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "general",
+        "What does the grading policy say for September 2026?",
+        term_context="Previous question mentioned Jan 2026.",
+    ))
+
+    assert seen["calls"] == [
+        ("get_program_rules", {}),
+        ("get_my_academic_summary", {}),
+        (
+            "search_academic_knowledge",
+            {
+                "query": "What does the grading policy say for September 2026?",
+                "term_context": "Previous question mentioned Jan 2026.",
+            },
+        ),
+    ]
+    assert context.data["academic_knowledge"]["resolved_term"] == "Sep 2026"
+
+
+def test_student_current_term_is_passed_to_policy_search_and_prediction_searches_policy(monkeypatch):
+    seen = mock_transport(
+        monkeypatch,
+        {
+            "get_program_rules",
+            "get_my_academic_summary",
+            "search_academic_knowledge",
+        },
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {
+                "student": {"current_term": "September 2026"},
+            },
+            "search_academic_knowledge": {
+                "resolved_term": "September 2026",
+                "documents": [],
+            },
+        },
+    )
+
+    context = asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "prediction",
+        "What is my predicted score?",
+        term_context="Previous question mentioned January 2026.",
+    ))
+
+    assert seen["calls"][-1] == (
+        "search_academic_knowledge",
+        {
+            "query": "What is my predicted score?",
+            "term_context": "September 2026",
+        },
+    )
+    assert context.data["academic_knowledge"]["resolved_term"] == "September 2026"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["What are my current courses?", "What are my quiz scores?"],
+)
+def test_current_course_and_quiz_questions_search_policy_for_student_term(monkeypatch, question):
+    seen = mock_transport(
+        monkeypatch,
+        {
+            "get_program_rules",
+            "get_my_academic_summary",
+            "search_academic_knowledge",
+        },
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {
+                "student": {"current_term": "September 2026"},
+            },
+            "search_academic_knowledge": {
+                "resolved_term": "September 2026",
+                "documents": [],
+            },
+        },
+    )
+
+    asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "general",
+        question,
+    ))
+
+    assert seen["calls"][-1] == (
+        "search_academic_knowledge",
+        {"query": question, "term_context": "September 2026"},
+    )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many credits are required for my degree?",
+        "What are the degree requirements?",
+        "What are the graduation requirements?",
+        "What does programme completion require?",
+        "What are the eligibility criteria?",
+        "What are the prerequisites for this course?",
+        "What are the passing criteria?",
+        "What is the minimum mark required to pass?",
+        "How is assessment weightage assigned?",
+        "What are the weightages for my courses?",
+        "What does this academic document say about my courses?",
+        "According to the September 2026 Grading Document, what are the assessment components and grading rules applicable to my courses?",
+        "What does the Student Handbook say about academic integrity?",
+        "What are the evaluation rules?",
+        "What are the course completion requirements?",
+        "What are the academic deadlines?",
+    ],
+)
+def test_academic_rule_queries_use_academic_knowledge_tool(monkeypatch, question):
+    seen = mock_transport(
+        monkeypatch,
+        {
+            "get_program_rules",
+            "get_my_academic_summary",
+            "search_academic_knowledge",
+        },
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {},
+            "search_academic_knowledge": {"resolved_term": None, "documents": []},
+        },
+    )
+
+    asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "general",
+        question,
+    ))
+
+    assert [name for name, _ in seen["calls"]] == [
+        "get_program_rules",
+        "get_my_academic_summary",
+        "search_academic_knowledge",
+    ]
+
+
+def test_academic_intent_uses_document_search_even_without_query_keyword_match(monkeypatch):
+    seen = mock_transport(
+        monkeypatch,
+        {
+            "get_program_rules",
+            "get_my_academic_summary",
+            "search_academic_knowledge",
+        },
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {},
+            "search_academic_knowledge": {"resolved_term": None, "documents": []},
+        },
+    )
+
+    asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "academic",
+        "Which course rules apply to me?",
+    ))
+
+    assert [name for name, _ in seen["calls"]] == [
+        "get_program_rules",
+        "get_my_academic_summary",
+        "search_academic_knowledge",
+    ]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is my current CGPA?",
+        "What grade am I predicted to get?",
+    ],
+)
+def test_personal_performance_queries_do_not_use_academic_knowledge_tool(monkeypatch, question):
+    seen = mock_transport(
+        monkeypatch,
+        {"get_program_rules", "get_my_academic_summary"},
+        {
+            "get_program_rules": {},
+            "get_my_academic_summary": {"student": {"cgpa": 8.0}},
+        },
+    )
+
+    asyncio.run(load_chat_context(
+        "http://127.0.0.1:8001/mcp",
+        "disha-jwt",
+        "student",
+        "general",
+        question,
+    ))
+
+    assert [name for name, _ in seen["calls"]] == [
+        "get_program_rules",
+        "get_my_academic_summary",
+    ]
+
+
 def test_staff_student_tools_require_staff_role_and_student_uuid(monkeypatch):
     student_id = "12345678-1234-1234-1234-123456789abc"
     seen = mock_transport(

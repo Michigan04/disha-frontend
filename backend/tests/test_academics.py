@@ -97,3 +97,117 @@ def test_low_prediction_reason_uses_exact_score(score, should_flag):
 
     if should_flag:
         assert low_prediction[0]["observed"] == score
+
+
+def test_prediction_exposes_recorded_and_estimated_component_contributions():
+    reference = {
+        "courses": {"sample": {"id": "sample", "type": "course"}},
+        "schemes": {
+            "sample": {
+                "parts": [
+                    {"key": "assignments", "weight": 10},
+                    {"key": "quiz1", "weight": 20},
+                    {"key": "quiz2", "weight": 20},
+                    {"key": "endterm", "weight": 50},
+                ],
+                "adjust": -2,
+            },
+        },
+        "gradeBands": [
+            {"grade": "A", "min": 80},
+            {"grade": "B", "min": 70},
+            {"grade": "C", "min": 60},
+            {"grade": "U", "min": 0},
+        ],
+    }
+
+    prediction = predict(
+        {"oppe": []},
+        "sample",
+        {
+            "inProgress": True,
+            "assignmentAvg": 78,
+            "assignmentAverageRecorded": 77.5,
+            "quiz1": 60,
+            "quiz2": None,
+            "endterm": None,
+        },
+        reference,
+    )
+
+    assert prediction["score"] == 67.3
+    assert prediction["provenance"]["expected_score_for_missing_assessments"] == pytest.approx(67.9)
+    assert prediction["provenance"]["expected_score_formula"] == (
+        "clamp(0.55 * assignmentAvg + 0.45 * quiz1 + adjust, 0, 100)"
+    )
+    assert prediction["provenance"]["adjustment"] == -2
+    assert prediction["provenance"]["weighted_total_before_clamp"] == pytest.approx(67.33)
+    assert prediction["provenance"]["clamped_weighted_total"] == pytest.approx(67.33)
+    assert prediction["provenance"]["components"] == [
+        {
+            "key": "assignments",
+            "weight_percent": 10,
+            "recorded_score": 77.5,
+            "used_score": 78,
+            "status": "recorded",
+            "weighted_contribution": 7.8,
+            "assumption": "The prediction engine uses the rounded assignmentAvg value.",
+        },
+        {
+            "key": "quiz1",
+            "weight_percent": 20,
+            "recorded_score": 60,
+            "used_score": 60,
+            "status": "recorded",
+            "weighted_contribution": 12,
+            "assumption": None,
+        },
+        {
+            "key": "quiz2",
+            "weight_percent": 20,
+            "recorded_score": None,
+            "used_score": pytest.approx(67.9),
+            "status": "estimated",
+            "weighted_contribution": pytest.approx(13.58),
+            "assumption": "clamp(0.55 * assignmentAvg + 0.45 * quiz1 + adjust, 0, 100)",
+        },
+        {
+            "key": "endterm",
+            "weight_percent": 50,
+            "recorded_score": None,
+            "used_score": pytest.approx(67.9),
+            "status": "estimated",
+            "weighted_contribution": pytest.approx(33.95),
+            "assumption": "clamp(0.55 * assignmentAvg + 0.45 * quiz1 + adjust, 0, 100)",
+        },
+    ]
+
+
+def test_missing_quiz_one_uses_the_existing_fallback_estimate():
+    reference = {
+        "courses": {"sample": {"id": "sample", "type": "course"}},
+        "schemes": {
+            "sample": {
+                "parts": [
+                    {"key": "assignments", "weight": 50},
+                    {"key": "quiz1", "weight": 50},
+                ],
+                "adjust": -2,
+            },
+        },
+        "gradeBands": [{"grade": "C", "min": 0}],
+    }
+
+    prediction = predict(
+        {"oppe": []},
+        "sample",
+        {"inProgress": True, "assignmentAvg": 75},
+        reference,
+    )
+
+    assert prediction["provenance"]["expected_score_for_missing_assessments"] == 69
+    assert prediction["provenance"]["expected_score_formula"] == (
+        "clamp(assignmentAvg + adjust - 4, 0, 100)"
+    )
+    assert prediction["provenance"]["components"][1]["status"] == "estimated"
+    assert prediction["provenance"]["components"][1]["used_score"] == 69

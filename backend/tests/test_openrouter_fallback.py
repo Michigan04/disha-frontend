@@ -77,6 +77,38 @@ def test_ollama_is_used_as_primary_provider(monkeypatch):
     assert result["model_endpoint"] == "http://localhost:11434/api/chat"
 
 
+def test_ollama_accepts_academic_intent(monkeypatch):
+    settings = type("Settings", (), {
+        "ollama_model": "local-model",
+        "ollama_url": "http://localhost:11434",
+        "openrouter_api_key": SecretStr(""),
+        "openrouter_model": "unused",
+    })()
+    monkeypatch.setattr(chat_graph_module, "get_settings", lambda: settings)
+
+    def post(_url, **kwargs):
+        assert "academic" in kwargs["json"]["format"]["properties"]["intent"]["enum"]
+        academic_answer = answer()
+        academic_answer["intent"] = "academic"
+        return type("Response", (), {
+            "raise_for_status": lambda self: None,
+            "json": lambda self: {
+                "message": {"content": json.dumps(academic_answer)}
+            },
+        })()
+
+    monkeypatch.setattr(chat_graph_module.httpx, "post", post)
+
+    result = chat_graph_module._generate_with_ollama({
+        "question": "What does the grading document say?",
+        "history": [],
+        "context": {"academic_knowledge": {"documents": []}},
+        "intent": "academic",
+    })
+
+    assert result["response"]["intent"] == "academic"
+
+
 def test_ollama_unavailable_falls_back_to_openrouter(monkeypatch):
     settings = type("Settings", (), {
         "ollama_model": "local-model",

@@ -21,7 +21,7 @@ const empty = () => ({
   rules: { version: 0, effective: '', highFails: 2, lowFails: 1, oppeMin: 40, milestones: {} },
   ruleHistory: [], imports: [], jobs: [], users: [], audit: [],
   llmEnabled: true, shared: {}, lastRecalc: null,
-  riskTrend: { labels: [], high: [], low: [], none: [] }, freshness: [], model: null, aiSamples: [],
+  freshness: [], model: null, aiSamples: [],
   loaded: false, error: '',
 })
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useStaffStore } from '../../stores/staff'
 import { CATEGORIES, SAMPLE_FILES } from '../../utils/csv'
 import { formatDate, formatTime, relativeDay } from '../../utils/dates'
@@ -18,6 +18,181 @@ const over = ref(false)
 const done = ref(null)
 const busy = ref(false)
 const input = ref(null)
+const academicFile = ref(null)
+const academicFileInput = ref(null)
+const academicObjectUrl = ref('')
+const academicPreview = ref(null)
+const academicError = ref('')
+const academicBusy = ref(false)
+const academicTitle = ref('')
+const academicType = ref('handbook')
+const academicTerm = ref('General')
+const academicReplacement = ref(null)
+const academicForm = ref(null)
+const academicDocuments = ref([])
+const academicDocumentPage = ref(1)
+const academicLoading = ref(false)
+const academicListError = ref('')
+const academicActionId = ref('')
+const ACADEMIC_DOCUMENTS_PER_PAGE = 2
+const academicDocumentPageCount = computed(() =>
+  Math.max(1, Math.ceil(academicDocuments.value.length / ACADEMIC_DOCUMENTS_PER_PAGE)),
+)
+const currentAcademicDocumentPage = computed(() =>
+  Math.min(academicDocumentPage.value, academicDocumentPageCount.value),
+)
+const visibleAcademicDocuments = computed(() => {
+  const start = (currentAcademicDocumentPage.value - 1) * ACADEMIC_DOCUMENTS_PER_PAGE
+  return academicDocuments.value.slice(start, start + ACADEMIC_DOCUMENTS_PER_PAGE)
+})
+
+watch(academicDocumentPageCount, (count) => {
+  academicDocumentPage.value = Math.min(academicDocumentPage.value, count)
+})
+
+const ACADEMIC_TYPES = [
+  { value: 'handbook', label: 'Handbook' },
+  { value: 'grading_policy', label: 'Grading Policy' },
+  { value: 'academic_guidelines', label: 'Academic Guidelines' },
+  { value: 'other', label: 'Other' },
+]
+
+watch(academicType, (type) => {
+  if (type === 'handbook') academicTerm.value = 'General'
+  else if (type === 'grading_policy' && academicTerm.value === 'General') academicTerm.value = ''
+})
+
+function revokeAcademicObjectUrl() {
+  if (academicObjectUrl.value) URL.revokeObjectURL(academicObjectUrl.value)
+  academicObjectUrl.value = ''
+}
+
+function chooseAcademicFile(file) {
+  academicError.value = ''
+  academicPreview.value = null
+  revokeAcademicObjectUrl()
+  academicFile.value = null
+  if (!file) return
+  if (!/\.pdf$/i.test(file.name)) {
+    academicError.value = 'Choose a PDF file.'
+    return
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    academicError.value = 'That PDF is over 25 MB.'
+    return
+  }
+  academicFile.value = file
+  academicObjectUrl.value = URL.createObjectURL(file)
+}
+
+async function previewAcademicDocument() {
+  if (!academicFile.value || academicBusy.value) return
+  academicBusy.value = true
+  academicError.value = ''
+  try {
+    academicPreview.value = await api.upload('/admin/academic-documents/preview', {
+      title: academicTitle.value,
+      document_type: academicType.value,
+      academic_term: academicTerm.value,
+      file: academicFile.value,
+      ...(academicReplacement.value ? { replace_document_id: academicReplacement.value.id } : {}),
+    })
+  } catch (err) {
+    academicError.value = err.message
+  } finally {
+    academicBusy.value = false
+  }
+}
+
+async function loadAcademicDocuments() {
+  academicLoading.value = true
+  academicListError.value = ''
+  try {
+    academicDocuments.value = await api.get('/admin/academic-documents')
+  } catch (err) {
+    academicListError.value = err.message
+  } finally {
+    academicLoading.value = false
+  }
+}
+
+function setAcademicDocumentPage(nextPage) {
+  academicDocumentPage.value = Math.max(
+    1,
+    Math.min(nextPage, academicDocumentPageCount.value),
+  )
+}
+
+async function indexAcademicDocument() {
+  if (!academicFile.value || !academicPreview.value || academicBusy.value) return
+  const replacementDocumentId = academicPreview.value.replacementDocumentId
+  const selectedReplacementId = academicReplacement.value?.id || null
+  if (replacementDocumentId !== selectedReplacementId) {
+    academicError.value = 'The selected document changed after preview. Preview the PDF again before indexing.'
+    return
+  }
+  academicBusy.value = true
+  academicError.value = ''
+  try {
+    await api.upload('/admin/academic-documents/index', {
+      title: academicTitle.value,
+      document_type: academicType.value,
+      academic_term: academicTerm.value,
+      expected_sha256: academicPreview.value.sha256,
+      file: academicFile.value,
+      ...(replacementDocumentId ? { replace_document_id: replacementDocumentId } : {}),
+    })
+    academicDocumentPage.value = 1
+    resetAcademicUpload()
+    await loadAcademicDocuments()
+  } catch (err) {
+    academicError.value = err.message
+    await loadAcademicDocuments()
+  } finally {
+    academicBusy.value = false
+  }
+}
+
+function resetAcademicUpload() {
+  academicPreview.value = null
+  academicFile.value = null
+  academicTitle.value = ''
+  academicType.value = 'handbook'
+  academicTerm.value = 'General'
+  academicReplacement.value = null
+  revokeAcademicObjectUrl()
+  if (academicFileInput.value) academicFileInput.value.value = ''
+}
+
+function startAcademicVersion(document) {
+  if (academicBusy.value) return
+  resetAcademicUpload()
+  academicReplacement.value = document
+  academicTitle.value = document.title
+  academicType.value = document.documentType
+  academicTerm.value = document.academicTerm
+  academicForm.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+async function updateAcademicDocument(document, changes) {
+  if (academicActionId.value) return
+  academicActionId.value = document.id
+  academicListError.value = ''
+  try {
+    const updated = await api.patch(`/admin/academic-documents/${document.id}`, changes)
+    if (changes.active === true) await loadAcademicDocuments()
+    else academicDocuments.value = academicDocuments.value.map((item) => item.id === updated.id ? updated : item)
+  } catch (err) {
+    academicListError.value = err.message
+  } finally {
+    academicActionId.value = ''
+  }
+}
+
+async function archiveAcademicDocument(document) {
+  if (!window.confirm(`Archive "${document.title}"? It will no longer be active.`)) return
+  await updateAcademicDocument(document, { archived: true })
+}
 
 async function readFile(file) {
   if (!file) return
@@ -91,6 +266,9 @@ const JOB = { succeeded: { label: 'Succeeded', cls: 'ok' }, failed: { label: 'Fa
 
 // "81%" from 0.81
 const accuracyPct = computed(() => (staff.model?.accuracy != null ? Math.round(staff.model.accuracy * 100) : null))
+
+onMounted(loadAcademicDocuments)
+onBeforeUnmount(revokeAcademicObjectUrl)
 </script>
 
 <template>
@@ -166,6 +344,177 @@ const accuracyPct = computed(() => (staff.model?.accuracy != null ? Math.round(s
       </div>
 
       <p v-if="done" class="toast" role="status"><Icon name="check" :size="18" /> Imported {{ done.accepted }} rows from {{ done.file }}. Risk has been recalculated; see System status below.</p>
+    </section>
+
+    <section class="panel knowledge" aria-labelledby="knowledge-h">
+      <div class="panel-head">
+        <div>
+          <h2 id="knowledge-h">Academic Knowledge</h2>
+          <p class="muted knowledge-intro">Upload and review academic PDFs before indexing. Original PDFs are not retained; only extracted text and embeddings are stored.</p>
+        </div>
+      </div>
+
+      <p v-if="academicReplacement" class="muted" role="status">
+        Uploading a new version of {{ academicReplacement.title }} (currently Version {{ academicReplacement.version }}).
+      </p>
+      <form ref="academicForm" class="knowledge-form" @submit.prevent="previewAcademicDocument">
+        <label>
+          <span>Document title</span>
+          <input v-model="academicTitle" type="text" maxlength="255" required :disabled="academicBusy || Boolean(academicPreview) || Boolean(academicReplacement)" placeholder="e.g. Student Handbook" />
+        </label>
+        <label>
+          <span>Document type</span>
+          <select v-model="academicType" :disabled="academicBusy || Boolean(academicPreview) || Boolean(academicReplacement)">
+            <option v-for="type in ACADEMIC_TYPES" :key="type.value" :value="type.value">{{ type.label }}</option>
+          </select>
+        </label>
+        <label>
+          <span>Academic term</span>
+          <input
+            v-model="academicTerm"
+            type="text"
+            maxlength="128"
+            required
+            :readonly="academicType === 'handbook'"
+            :disabled="academicBusy || Boolean(academicPreview) || Boolean(academicReplacement)"
+            :placeholder="academicType === 'grading_policy' ? 'e.g. September 2026' : 'General or a specific term'"
+          />
+          <small v-if="academicType === 'handbook'" class="muted">General scope; the approved handbook applies across terms.</small>
+          <small v-else-if="academicType === 'grading_policy'" class="muted">Term-specific; activating a new grading document archives the previous active one.</small>
+        </label>
+        <label class="knowledge-file">
+          <span>PDF document</span>
+          <input
+            ref="academicFileInput"
+            type="file"
+            accept=".pdf,application/pdf"
+            required
+            :disabled="academicBusy || Boolean(academicPreview)"
+            @change="chooseAcademicFile($event.target.files[0])"
+          />
+        </label>
+        <div class="knowledge-actions">
+          <button class="btn" type="submit" :disabled="!academicFile || academicBusy">
+            {{ academicBusy ? 'Preparing preview…' : 'Upload and preview' }}
+          </button>
+          <button v-if="academicFile || academicPreview" class="btn quiet" type="button" :disabled="academicBusy" @click="resetAcademicUpload">
+            Cancel
+          </button>
+        </div>
+      </form>
+
+      <p v-if="academicError" class="err" role="alert"><Icon name="alert" :size="18" /> {{ academicError }}</p>
+
+      <div v-if="academicPreview" class="knowledge-preview">
+        <h3>Review before indexing</h3>
+        <p class="muted">{{ academicPreview.filename }} · {{ academicPreview.pageCount }} pages</p>
+        <p v-if="academicPreview.retryingFailedDocument" class="muted">This PDF previously failed to index. Confirming will retry its existing document record.</p>
+        <iframe v-if="academicObjectUrl" class="pdf-preview" :src="academicObjectUrl" title="Selected PDF preview"></iframe>
+        <details>
+          <summary>Extracted text preview</summary>
+          <pre>{{ academicPreview.previewText }}<template v-if="academicPreview.truncated">…\n[Preview shortened]</template></pre>
+        </details>
+        <button class="btn" type="button" :disabled="academicBusy" @click="indexAcademicDocument">
+          {{ academicBusy ? 'Indexing document…' : 'Confirm and index' }}
+        </button>
+      </div>
+
+      <div class="knowledge-list">
+        <div class="knowledge-list-head">
+          <h3>Uploaded documents</h3>
+          <button class="link" type="button" :disabled="academicLoading" @click="loadAcademicDocuments">
+            {{ academicLoading ? 'Refreshing…' : 'Refresh' }}
+          </button>
+        </div>
+        <p v-if="academicListError" class="err" role="alert">{{ academicListError }}</p>
+        <p v-else-if="academicLoading && !academicDocuments.length" class="muted">Loading academic documents…</p>
+        <p v-else-if="!academicDocuments.length" class="muted">No academic documents have been uploaded.</p>
+        <ul v-else class="knowledge-documents">
+          <li v-for="document in visibleAcademicDocuments" :key="document.id">
+            <div class="knowledge-document">
+              <div class="knowledge-document-title">
+                <strong>{{ document.title }}</strong>
+                <span class="muted">{{ ACADEMIC_TYPES.find((type) => type.value === document.documentType)?.label || document.documentType }} · {{ document.academicTerm }} · Version {{ document.version }}</span>
+              </div>
+              <div class="knowledge-document-state">
+                <span class="chip" :class="document.status === 'ready' ? 'ok' : 'high'">
+                  {{ document.status === 'ready' ? 'Indexed' : document.status === 'failed' ? 'Failed' : document.status }}
+                </span>
+                <span v-if="document.active" class="chip ok">Active</span>
+                <span v-else-if="document.archived" class="chip low">Archived</span>
+                <span v-else class="chip">Inactive</span>
+                <span v-if="document.status === 'ready'" class="muted small">{{ document.pageCount }} pages · {{ document.chunkCount }} chunks</span>
+              </div>
+              <p v-if="document.errorMessage" class="doc-error" role="alert">{{ document.errorMessage }}</p>
+              <div class="knowledge-document-actions">
+                <button
+                  class="btn quiet"
+                  type="button"
+                  :disabled="academicBusy || academicActionId === document.id"
+                  @click="startAcademicVersion(document)"
+                >
+                  Upload New Version
+                </button>
+                <button
+                  v-if="document.status === 'ready' && !document.archived"
+                  class="btn quiet"
+                  type="button"
+                  :disabled="academicActionId === document.id"
+                  @click="updateAcademicDocument(document, { active: !document.active })"
+                >
+                  {{ document.active ? 'Deactivate' : 'Activate' }}
+                </button>
+                <button
+                  v-if="document.archived"
+                  class="btn quiet"
+                  type="button"
+                  :disabled="academicActionId === document.id"
+                  @click="updateAcademicDocument(document, { archived: false })"
+                >
+                  Restore
+                </button>
+                <button
+                  v-else
+                  class="btn quiet"
+                  type="button"
+                  :disabled="academicActionId === document.id"
+                  @click="archiveAcademicDocument(document)"
+                >
+                  Archive
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <nav
+          v-if="academicDocumentPageCount > 1"
+          class="knowledge-pagination"
+          aria-label="Uploaded documents pagination"
+        >
+          <span>
+            Showing
+            {{ (currentAcademicDocumentPage - 1) * ACADEMIC_DOCUMENTS_PER_PAGE + 1 }}–{{ Math.min(currentAcademicDocumentPage * ACADEMIC_DOCUMENTS_PER_PAGE, academicDocuments.length) }}
+            of {{ academicDocuments.length }}
+          </span>
+          <div>
+            <button
+              type="button"
+              :disabled="currentAcademicDocumentPage <= 1"
+              @click="setAcademicDocumentPage(currentAcademicDocumentPage - 1)"
+            >
+              Previous
+            </button>
+            <span>Page {{ currentAcademicDocumentPage }} of {{ academicDocumentPageCount }}</span>
+            <button
+              type="button"
+              :disabled="currentAcademicDocumentPage >= academicDocumentPageCount"
+              @click="setAcademicDocumentPage(currentAcademicDocumentPage + 1)"
+            >
+              Next
+            </button>
+          </div>
+        </nav>
+      </div>
     </section>
 
     <div class="grid">
@@ -259,6 +608,191 @@ const accuracyPct = computed(() => (staff.model?.accuracy != null ? Math.round(s
 
 .small {
   font-size: 0.875rem;
+}
+
+.knowledge {
+  margin-top: 20px;
+}
+
+.knowledge-intro {
+  margin-top: 4px;
+}
+
+.knowledge-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.knowledge-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.knowledge-form input,
+.knowledge-form select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.knowledge-form .knowledge-file input {
+  padding: 5px;
+  font-weight: 400;
+}
+
+.knowledge-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.knowledge-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.pdf-preview {
+  width: 100%;
+  height: 360px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+}
+
+.knowledge-preview details {
+  width: 100%;
+}
+
+.knowledge-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.knowledge-preview pre {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 0.8125rem;
+}
+
+.knowledge-list {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.knowledge-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.knowledge-list-head h3 {
+  margin: 0;
+}
+
+.knowledge-documents {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.knowledge-documents > li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.knowledge-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.knowledge-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.knowledge-pagination button {
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.knowledge-pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.knowledge-document {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.knowledge-document-title,
+.knowledge-document-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.knowledge-document-title {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.knowledge-document-state {
+  justify-content: flex-end;
+}
+
+.knowledge-document-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.knowledge-document-actions .btn {
+  padding: 6px 10px;
+  font-size: 0.875rem;
+}
+
+.doc-error {
+  grid-column: 1 / -1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--high-soft);
+  color: var(--high);
+  overflow-wrap: anywhere;
 }
 
 .cats {
@@ -691,6 +1225,16 @@ const accuracyPct = computed(() => (staff.model?.accuracy != null ? Math.round(s
 }
 
 @media (max-width: 700px) {
+  .knowledge-form {
+    grid-template-columns: 1fr;
+  }
+  .knowledge-document {
+    grid-template-columns: 1fr;
+  }
+  .knowledge-document-state,
+  .knowledge-document-actions {
+    justify-content: flex-start;
+  }
   .cats {
     grid-template-columns: 1fr;
   }
