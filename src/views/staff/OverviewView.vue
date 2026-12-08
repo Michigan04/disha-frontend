@@ -164,25 +164,20 @@ const events = computed(() => staffEvents(myId.value))
       <RouterLink v-if="isAdmin && unassigned.length" class="btn" :to="{ path: '/staff/students', query: { owner: 'none', risk: 'high' } }">Assign now</RouterLink>
     </section>
 
+    <!-- Four headline numbers. Only the two key ones carry a ring; the rest stay plain
+         so the row reads calmly. Low risk lives in the Risk mix chart below. -->
     <div class="kpis">
-      <KpiChart :value="high.length" label="High risk" icon="alert" tone="high" :delta="signed(change(trend.series[1].values))" :delta-good="change(trend.series[1].values) <= 0" sub="since week 1" :to="{ path: '/staff/students', query: { risk: 'high' } }">
+      <KpiChart :value="high.length" label="High risk" icon="alert" :delta="signed(change(trend.series[1].values))" :delta-good="change(trend.series[1].values) <= 0" sub="since week 1" :to="{ path: '/staff/students', query: { risk: 'high' } }">
         <Ring :value="high.length" :max="staff.rows.length" :color="C.high" label="Share of students at High risk" />
       </KpiChart>
-      <KpiChart :value="low.length" label="Low risk" icon="flag" tone="low" :delta="signed(change(trend.series[0].values))" :delta-good="change(trend.series[0].values) <= 0" sub="since week 1" :to="{ path: '/staff/students', query: { risk: 'low' } }">
-        <Ring :value="low.length" :max="staff.rows.length" :color="C.low" label="Share of students at Low risk" />
-      </KpiChart>
-      <KpiChart v-if="isAdmin" :value="unassigned.length" label="High risk, no owner" icon="person" :tone="unassigned.length ? 'high' : 'ok'" :sub="`of ${high.length} High-risk students`" :to="{ path: '/staff/students', query: { owner: 'none' } }">
+      <KpiChart v-if="isAdmin" :value="unassigned.length" label="High risk, no owner" icon="person" :sub="`of ${high.length} High-risk students`" :to="{ path: '/staff/students', query: { owner: 'none' } }">
         <Ring :value="unassigned.length" :max="high.length" :color="unassigned.length ? VIZ.critical : VIZ.good" label="High-risk students without an owner" />
       </KpiChart>
-      <KpiChart v-else :value="mine.length" label="My open cases" icon="person" :tone="mine.length / myCapacity > 0.9 ? 'high' : mine.length / myCapacity > 0.75 ? 'low' : 'ok'" :sub="`${mine.filter((r) => r.risk.level === 'high').length} High, ${mine.filter((r) => r.risk.level === 'low').length} Low, of ${myCapacity} places`" :to="{ path: '/staff/students', query: { owner: 'me' } }">
+      <KpiChart v-else :value="mine.length" label="My open cases" icon="person" :sub="`${mine.filter((r) => r.risk.level === 'high').length} High, ${mine.filter((r) => r.risk.level === 'low').length} Low, of ${myCapacity} places`" :to="{ path: '/staff/students', query: { owner: 'me' } }">
         <Ring :value="mine.length" :max="myCapacity" :color="loadColor(mine.length, myCapacity)" label="My cases against my capacity" />
       </KpiChart>
-      <KpiChart :value="dueNow.length" label="Follow-ups due" icon="clock" :tone="overdue.length ? 'high' : dueNow.length ? 'low' : 'ok'" :sub="`${overdue.length} of them overdue`" to="/staff/interventions">
-        <Ring :value="overdue.length" :max="dueNow.length" :color="VIZ.critical" label="Follow-ups that are overdue" />
-      </KpiChart>
-      <KpiChart :value="predictedFail.length" label="Predicted to fail" icon="spark" tone="pred" sub="of all students, model estimate" :to="{ path: '/staff/students', query: { risk: 'pred' } }">
-        <Ring :value="predictedFail.length" :max="staff.rows.length" :color="C.pred" label="Share of students predicted to fail" />
-      </KpiChart>
+      <KpiChart :value="dueNow.length" label="Follow-ups due" icon="clock" :sub="overdue.length ? `${overdue.length} of them overdue` : 'None overdue'" to="/staff/interventions" />
+      <KpiChart :value="predictedFail.length" label="Predicted to fail" icon="spark" sub="Model estimate, all students" :to="{ path: '/staff/students', query: { risk: 'pred' } }" />
     </div>
 
     <div class="charts">
@@ -350,7 +345,7 @@ const events = computed(() => staffEvents(myId.value))
   grid-template-columns: minmax(0, 1fr) 360px;
   gap: 28px;
   align-items: start;
-  margin-bottom: 22px;
+  margin-bottom: 32px;
 }
 
 .where {
@@ -360,7 +355,8 @@ const events = computed(() => staffEvents(myId.value))
 }
 
 .summary {
-  margin-top: 10px;
+  margin-top: 12px;
+  line-height: 1.55;
   font-size: 1.125rem;
   color: var(--ink-2);
   max-width: 62ch;
@@ -389,7 +385,7 @@ const events = computed(() => staffEvents(myId.value))
   border-radius: var(--r-m);
   background: var(--high-soft);
   border: 1px solid var(--high-mid);
-  margin-bottom: 20px;
+  margin-bottom: 28px;
 }
 
 .bell {
@@ -442,23 +438,23 @@ const events = computed(() => staffEvents(myId.value))
 
 .kpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 32px;
 }
 
 .charts {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.85fr);
-  gap: 20px;
-  margin-bottom: 24px;
+  gap: 24px;
+  margin-bottom: 32px;
   align-items: stretch;
 }
 
 .row {
   display: grid;
-  gap: 20px;
-  margin-bottom: 24px;
+  gap: 24px;
+  margin-bottom: 32px;
   align-items: stretch;
 }
 
@@ -474,7 +470,7 @@ const events = computed(() => staffEvents(myId.value))
 
 .charts .panel,
 .row .panel {
-  padding: 22px 24px;
+  padding: 26px 28px;
 }
 
 .status-pie {
@@ -673,7 +669,7 @@ const events = computed(() => staffEvents(myId.value))
   grid-template-columns: 32px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
-  padding: 10px 0;
+  padding: 14px 0;
   color: inherit;
   text-decoration: none;
 }
@@ -698,7 +694,8 @@ const events = computed(() => staffEvents(myId.value))
 .f-main {
   display: flex;
   flex-direction: column;
-  line-height: 1.3;
+  gap: 2px;
+  line-height: 1.4;
   min-width: 0;
 }
 
@@ -732,7 +729,7 @@ const events = computed(() => staffEvents(myId.value))
 
 .mine a {
   display: block;
-  padding: 8px 0;
+  padding: 12px 0;
   color: inherit;
   text-decoration: none;
 }
@@ -764,7 +761,7 @@ const events = computed(() => staffEvents(myId.value))
 
 @media (max-width: 1240px) {
   .kpis {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
