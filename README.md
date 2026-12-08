@@ -308,3 +308,11 @@ src/
 - Staff changes (assignments, interventions, outcomes, rules, imports, settings) are saved by the backend and written to the audit log.
 - The interface is responsive from 360 px phones to wide screens, works with the keyboard, has visible focus outlines, and turns off motion for people who prefer reduced motion.
 - The milestone and risk rules are stored in the database as versioned settings; the administrator edits them on **Rules and access**.
+
+## Team 026
+
+- Somya Tambi
+- Vaibhavi Tiwari
+- Venkatesha Anish Krishna
+- Anunay Sinha
+- Abir Saha

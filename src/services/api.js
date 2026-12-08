@@ -3,11 +3,16 @@
 
 const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 const KEY = 'disha.session'
+const CACHE_KEY = 'disha.cache'
 
 let token = null
 let onSignedOut = () => {}
-// Last response and its ETag per path, for conditional GETs (see api.fresh).
+// Last response and its ETag per path, for conditional GETs (see api.fresh). Kept in
+// local storage too, so a reload or a new tab can show the last copy at once and only
+// pays for a 304 when nothing has changed.
 const copies = new Map()
+// Short-lived copies of plain GETs (see api.cached): { at, data } or { promise }.
+const recent = new Map()
 
 export class ApiError extends Error {
   constructor(message, status, detail) {
@@ -34,6 +39,8 @@ export function readSession() {
 
 export function saveSession(newToken, user, remember) {
   token = newToken
+  // A new sign-in never reuses the previous user's cached data.
+  forgetCache()
   try {
     localStorage.removeItem(KEY)
     sessionStorage.removeItem(KEY)
@@ -57,7 +64,7 @@ export function updateSessionUser(user) {
 
 export function clearSession() {
   token = null
-  copies.clear()
+  forgetCache()
   try {
     localStorage.removeItem(KEY)
     sessionStorage.removeItem(KEY)
@@ -76,6 +83,48 @@ export function whenSignedOut(fn) {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/
 // The pages work with Date objects, so timestamps are turned into Dates as they arrive.
 const revive = (_, value) => (typeof value === 'string' && ISO_DATE.test(value) ? new Date(value) : value)
+
+// ---------- Cache ----------
+
+function loadCopies() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}', revive)
+    for (const [path, copy] of Object.entries(saved)) if (copy?.etag) copies.set(path, copy)
+  } catch {
+    /* storage unavailable or a corrupt value: start empty */
+  }
+}
+
+let saveTimer = null
+function persistCopies() {
+  // Batched: several responses usually arrive together.
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(copies)))
+    } catch {
+      /* over quota or unavailable: the in-memory copy still works for this visit */
+    }
+  }, 50)
+}
+
+function forgetCache() {
+  copies.clear()
+  recent.clear()
+  clearTimeout(saveTimer)
+  try {
+    localStorage.removeItem(CACHE_KEY)
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+/** The last saved copy of a conditional GET, or null. Used to render before the network answers. */
+export function cachedCopy(path) {
+  return copies.get(path)?.data ?? null
+}
+
+loadCopies()
 
 function messageFrom(detail, status) {
   if (typeof detail === 'string') return detail
@@ -114,18 +163,46 @@ async function request(method, path, { body, form, raw, conditional } = {}) {
     /* not JSON: handled below */
   }
   if (!res.ok) throw new ApiError(messageFrom(data?.detail, res.status), res.status, data?.detail)
+  // Any successful write may change what a short-lived GET copy says.
+  if (method !== 'GET') recent.clear()
   if (conditional) {
     const etag = res.headers.get('ETag')
-    if (etag) copies.set(path, { etag, data })
+    if (etag) {
+      copies.set(path, { etag, data })
+      persistCopies()
+    }
     return { data, changed: true }
   }
   return data
+}
+
+/** GET with a short-lived in-memory copy; concurrent callers share one request. */
+function cached(path, ttl = 60_000) {
+  const hit = recent.get(path)
+  if (hit?.promise) return hit.promise
+  if (hit && Date.now() - hit.at < ttl) return Promise.resolve(hit.data)
+  const promise = request('GET', path).then(
+    (data) => {
+      if (recent.get(path)?.promise === promise) recent.set(path, { at: Date.now(), data })
+      return data
+    },
+    (err) => {
+      if (recent.get(path)?.promise === promise) recent.delete(path)
+      throw err
+    },
+  )
+  recent.set(path, { promise })
+  return promise
 }
 
 export const api = {
   get: (path) => request('GET', path),
   /** GET that sends the last ETag: { data, changed }. Unchanged data costs a 304 with no body. */
   fresh: (path) => request('GET', path, { conditional: true }),
+  /** GET reused for `ttl` ms (default a minute); any POST, PUT or PATCH clears these copies. */
+  cached,
+  /** Drop the short-lived copy of one path (or all of them) so the next read goes to the server. */
+  invalidate: (path) => (path ? recent.delete(path) : recent.clear()),
   post: (path, body) => request('POST', path, { body: body ?? {} }),
   put: (path, body) => request('PUT', path, { body }),
   patch: (path, body) => request('PATCH', path, { body }),

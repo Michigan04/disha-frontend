@@ -15,7 +15,8 @@ const staff = useStaffStore()
 const route = useRoute()
 const router = useRouter()
 const isAdmin = computed(() => auth.role === 'admin')
-// Support staff see their own cases (and unassigned students), never another staff member's.
+// Support staff only ever see their own cases (the API sends nothing else), so the
+// Owner filter and column are for administrators only.
 const isSupport = computed(() => auth.role === 'support')
 const defaultOwner = () => (isSupport.value ? 'me' : 'all')
 
@@ -31,7 +32,7 @@ watch(() => route.query, (q) => {
   if (q.owner) f.owner = String(q.owner)
 })
 watch(() => f.owner, (o) => {
-  if (isSupport.value && !['me', 'none'].includes(o)) f.owner = 'me'
+  if (isSupport.value && o !== 'me') f.owner = 'me'
 }, { immediate: true })
 
 const RISK_FILTERS = [
@@ -71,6 +72,20 @@ const counts = computed(() => ({
   high: list.value.filter((r) => r.risk.level === 'high').length,
   low: list.value.filter((r) => r.risk.level === 'low').length,
 }))
+const PAGE_SIZE = 25
+const page = ref(1)
+const pageCount = computed(() => Math.max(1, Math.ceil(list.value.length / PAGE_SIZE)))
+const currentPage = computed(() => Math.min(page.value, pageCount.value))
+const pageRows = computed(() => {
+  const start = (currentPage.value - 1) * PAGE_SIZE
+  return list.value.slice(start, start + PAGE_SIZE)
+})
+watch([() => f.q, () => f.risk, () => f.level, () => f.term, () => f.owner], () => {
+  page.value = 1
+})
+watch(pageCount, (count) => {
+  page.value = Math.min(page.value, count)
+})
 
 function reset() {
   Object.assign(f, { q: '', risk: 'risk', level: 'all', term: 'all', owner: defaultOwner() })
@@ -79,9 +94,15 @@ function reset() {
 
 // Assigning (administrators, US-07)
 const selected = ref([])
-const allOn = computed(() => list.value.length > 0 && list.value.every((r) => selected.value.includes(r.id)))
+const allOn = computed(() => pageRows.value.length > 0 && pageRows.value.every((r) => selected.value.includes(r.id)))
 function toggleAll() {
-  selected.value = allOn.value ? [] : list.value.map((r) => r.id)
+  const visibleIds = pageRows.value.map((r) => r.id)
+  selected.value = allOn.value
+    ? selected.value.filter((id) => !visibleIds.includes(id))
+    : [...new Set([...selected.value, ...visibleIds])]
+}
+function setPage(nextPage) {
+  page.value = Math.max(1, Math.min(nextPage, pageCount.value))
 }
 const a = reactive({ owner: '', reason: 'New High-risk case', error: '' })
 const done = ref('')
@@ -104,7 +125,7 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
       <p>Most urgent first: High risk, then new cases, then the lowest predicted score.</p>
     </header>
 
-    <div class="filters" role="search">
+    <div class="filters" :class="{ 'support-filters': isSupport }" role="search">
       <label class="search">
         <Icon name="search" :size="18" />
         <span class="sr-only">Search by name or roll number</span>
@@ -119,18 +140,18 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
       <label><span>Term</span>
         <select v-model="f.term"><option value="all">Any term</option><option v-for="n in 4" :key="n" :value="String(n)">Term {{ n }}</option></select>
       </label>
-      <label><span>Owner</span>
+      <label v-if="!isSupport"><span>Owner</span>
         <select v-model="f.owner">
-          <option v-if="!isSupport" value="all">Anyone</option>
-          <option v-if="auth.user.staffId && isSupport" value="me">My cases</option>
+          <option value="all">Anyone</option>
           <option value="none">No owner</option>
-          <template v-if="!isSupport"><option v-for="m in SUPPORT_STAFF" :key="m.id" :value="m.id">{{ m.name }}</option></template>
+          <option v-for="m in SUPPORT_STAFF" :key="m.id" :value="m.id">{{ m.name }}</option>
         </select>
       </label>
     </div>
 
     <div class="count-row">
       <p class="count"><strong class="num">{{ list.length }}</strong> {{ list.length === 1 ? 'student' : 'students' }} <span class="chip high">{{ counts.high }} High</span> <span class="chip low">{{ counts.low }} Low</span></p>
+      <span class="pagination-summary">Showing {{ list.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0 }}–{{ Math.min(currentPage * PAGE_SIZE, list.length) }} of {{ list.length }}</span>
       <button type="button" class="link" @click="reset">Clear filters</button>
     </div>
 
@@ -149,17 +170,18 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
     </div>
     <p v-if="done" class="toast" role="status"><Icon name="check" :size="18" /> {{ done }}</p>
 
-    <div class="table" role="table" aria-label="Students">
+    <div class="table-wrap">
+    <div class="table" :class="{ 'support-view': isSupport }" role="table" aria-label="Students">
       <div class="tr th" role="row">
         <span v-if="isAdmin" role="columnheader" class="c-sel"><input type="checkbox" :checked="allOn" aria-label="Select all shown" @change="toggleAll" /></span>
         <span role="columnheader">Student</span>
         <span role="columnheader">Risk</span>
         <span role="columnheader">Main reason</span>
         <span role="columnheader">Predicted (model)</span>
-        <span role="columnheader">Owner</span>
+        <span v-if="!isSupport" role="columnheader">Owner</span>
         <span role="columnheader">Case</span>
       </div>
-      <div v-for="r in list" :key="r.id" class="tr" :class="{ sel: selected.includes(r.id) }" role="row">
+      <div v-for="r in pageRows" :key="r.id" class="tr" :class="{ sel: selected.includes(r.id) }" role="row">
         <span v-if="isAdmin" class="c-sel" role="cell"><input v-model="selected" type="checkbox" :value="r.id" :aria-label="`Select ${r.name}`" /></span>
         <span role="cell" class="c-name">
           <RouterLink :to="`/staff/students/${r.id}`"><Person :name="r.name" :sub="`${r.rollNo} · ${r.levelLabel}, term ${r.term}`" :tone="r.risk.level === 'none' ? 'ok' : r.risk.level" /></RouterLink>
@@ -172,12 +194,15 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
         <span role="cell" class="c-pred">
           <template v-if="r.worst">
             <span class="pbar" aria-hidden="true"><span class="fill" :class="{ fail: r.worst.prediction.score < 40 }" :style="{ width: `${r.worst.prediction.score}%` }"></span><span class="pass"></span></span>
-            <span class="num pv" :class="{ fail: r.worst.prediction.score < 40 }">{{ r.worst.prediction.score }} {{ r.worst.prediction.grade }}</span>
+            <span class="num pv" :class="{ fail: r.worst.prediction.score < 40 }">
+              <span>{{ Math.round(r.worst.prediction.score) }}<small>/100</small></span>
+              <span class="grade-label">{{ r.worst.prediction.grade }}</span>
+            </span>
             <span class="pc">{{ r.worst.course.name }}</span>
           </template>
           <span v-else class="muted">No course in progress</span>
         </span>
-        <span role="cell" class="c-owner">
+        <span v-if="!isSupport" role="cell" class="c-owner">
           <template v-if="r.owner">{{ STAFF[r.owner].name }}</template>
           <span v-else-if="r.risk.level === 'high'" class="chip high">No owner</span>
           <span v-else class="muted">{{ r.risk.level === 'low' ? 'Study plan only' : '–' }}</span>
@@ -189,6 +214,12 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
       </div>
       <p v-if="!list.length" class="empty">No students match these filters.</p>
     </div>
+    </div>
+    <nav v-if="pageCount > 1" class="pagination" aria-label="Students pagination">
+      <button type="button" :disabled="currentPage <= 1" @click="setPage(currentPage - 1)">Previous</button>
+      <span>Page {{ currentPage }} of {{ pageCount }}</span>
+      <button type="button" :disabled="currentPage >= pageCount" @click="setPage(currentPage + 1)">Next</button>
+    </nav>
   </div>
 </template>
 
@@ -202,6 +233,10 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
   grid-template-columns: minmax(200px, 1.4fr) repeat(4, minmax(0, 1fr));
   gap: 10px;
   align-items: end;
+}
+
+.filters.support-filters {
+  grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(0, 1fr));
 }
 
 .filters label {
@@ -244,10 +279,42 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 
 .count-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   margin: 20px 0 14px;
+}
+
+.pagination-summary {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.pagination button {
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .count {
@@ -317,24 +384,40 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
   font-weight: 500;
 }
 
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: var(--r-m);
+}
+
 .table {
+  min-width: 1000px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-m);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .tr {
   display: grid;
   /* sel | student | risk | main reason | predicted | owner | case */
-  grid-template-columns: 34px minmax(230px, 1.4fr) 116px minmax(0, 1.15fr) minmax(180px, 1.15fr) minmax(110px, 0.8fr) minmax(130px, 0.9fr);
-  gap: 20px;
+  grid-template-columns: 34px minmax(210px, 1.25fr) 104px minmax(160px, 1.1fr) minmax(160px, 1fr) minmax(130px, 0.75fr) minmax(120px, 0.7fr);
+  gap: 16px;
   align-items: center;
   padding: 16px 20px;
 }
 
 .table:not(:has(.c-sel)) .tr {
-  grid-template-columns: minmax(230px, 1.4fr) 116px minmax(0, 1.15fr) minmax(180px, 1.15fr) minmax(110px, 0.8fr) minmax(130px, 0.9fr);
+  grid-template-columns: minmax(210px, 1.25fr) 104px minmax(160px, 1.1fr) minmax(160px, 1fr) minmax(130px, 0.75fr) minmax(120px, 0.7fr);
+}
+
+/* Support staff see only their own cases, so there is no Owner column. */
+.table.support-view {
+  min-width: 860px;
+}
+
+.table.support-view .tr {
+  grid-template-columns: minmax(210px, 1.25fr) 104px minmax(160px, 1.1fr) minmax(160px, 1fr) minmax(120px, 0.7fr);
 }
 
 .tr > [role='cell'],
@@ -383,6 +466,7 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 }
 
 .c-reason {
+  min-width: 0;
   font-size: 0.9375rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -432,9 +516,28 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 }
 
 .pv {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   font-weight: 600;
   font-size: 0.9375rem;
   white-space: nowrap;
+}
+
+.pv small {
+  margin-left: 2px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.grade-label {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  line-height: 1.2;
 }
 
 .pv.fail {
@@ -451,8 +554,8 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 }
 
 .c-owner {
+  min-width: 0;
   font-size: 0.9375rem;
-  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -475,6 +578,15 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
 }
 
 @media (max-width: 1100px) {
+  .table-wrap {
+    overflow: visible;
+  }
+  .table {
+    min-width: 0;
+  }
+  .table.support-view {
+    min-width: 0;
+  }
   .filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -503,6 +615,13 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
       '. pred pred'
       '. owner case';
   }
+  .table.support-view .tr {
+    grid-template-areas:
+      'name risk'
+      'reason reason'
+      'pred pred'
+      'case case';
+  }
   .c-sel { grid-area: sel; }
   .c-name { grid-area: name; }
   .c-risk { grid-area: risk; justify-content: flex-end; }
@@ -510,5 +629,6 @@ const loadOf = (id) => staff.caseload.find((m) => m.id === id)
   .c-pred { grid-area: pred; }
   .c-owner { grid-area: owner; }
   .c-case { grid-area: case; align-items: flex-end; }
+  .table.support-view .c-case { align-items: flex-start; }
 }
 </style>

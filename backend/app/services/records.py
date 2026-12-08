@@ -42,6 +42,43 @@ def _settings(db: Session) -> dict:
     return cache
 
 
+# ---------- Small tables, read once per request ----------
+# Courses, terms, milestones and rule versions are tiny and rarely change, but many
+# helpers need them. Each is read once per request and kept in db.info; keys start
+# with "memo:" and are dropped on every flush (database.py), so a request that
+# writes always reads the new rows.
+
+def _memo(db: Session, key: str, load):
+    key = f"memo:{key}"
+    if key not in db.info:
+        db.info[key] = load()
+    return db.info[key]
+
+
+def all_courses(db: Session) -> list[m.Course]:
+    """Every course, active or not, in catalogue order."""
+    return _memo(db, "courses", lambda: db.scalars(select(m.Course).order_by(m.Course.sequence_order)).all())
+
+
+def all_terms(db: Session) -> list[m.AcademicTerm]:
+    """Every academic term, oldest first."""
+    return _memo(db, "terms", lambda: db.scalars(select(m.AcademicTerm).order_by(m.AcademicTerm.start_date)).all())
+
+
+def active_term(db: Session) -> m.AcademicTerm | None:
+    return next((t for t in all_terms(db) if t.is_active), None)
+
+
+def active_milestones(db: Session) -> list[m.AcademicMilestone]:
+    return _memo(db, "milestones", lambda: db.scalars(
+        select(m.AcademicMilestone).where(m.AcademicMilestone.is_active).order_by(m.AcademicMilestone.sequence_order)).all())
+
+
+def rule_versions(db: Session) -> list[m.RuleVersion]:
+    """Every saved version of the rules, oldest first."""
+    return _memo(db, "rule_versions", lambda: db.scalars(select(m.RuleVersion).order_by(m.RuleVersion.version)).all())
+
+
 def get_setting(db: Session, key: str, default=None):
     row = _settings(db).get(key)
     return default if row is None else row.value
@@ -67,8 +104,7 @@ def set_setting(db: Session, key: str, value, user_id=None, description: str | N
 
 def milestone_rules(db: Session) -> dict:
     out: dict[str, list] = defaultdict(list)
-    rows = db.scalars(select(m.AcademicMilestone).where(m.AcademicMilestone.is_active).order_by(m.AcademicMilestone.sequence_order)).all()
-    for r in rows:
+    for r in active_milestones(db):
         item = {"byTerm": r.by_term, "courses": r.required_courses}
         if r.required_projects is not None:
             item["projects"] = r.required_projects
@@ -78,7 +114,8 @@ def milestone_rules(db: Session) -> dict:
 
 def current_rules(db: Session) -> dict:
     """The thresholds in force: failed-attempt rules, OPPE minimum and milestones."""
-    latest = db.scalar(select(m.RuleVersion).order_by(m.RuleVersion.version.desc()).limit(1))
+    versions = rule_versions(db)
+    latest = versions[-1] if versions else None
     fail_rules = db.scalars(select(m.RiskRule).where(
         m.RiskRule.indicator_type == m.RiskIndicatorType.failed_courses, m.RiskRule.is_active)).all()
     high = next((r for r in fail_rules if r.severity == m.Severity.critical), None)
@@ -115,7 +152,7 @@ def staff_out(u: m.User, slug_of: dict) -> dict:
 
 def reference(db: Session) -> dict:
     """Catalogue, program rules and course content: what every page needs to draw itself."""
-    courses = db.scalars(select(m.Course).where(m.Course.is_active).order_by(m.Course.sequence_order)).all()
+    courses = [c for c in all_courses(db) if c.is_active]
     slug_of = {c.id: c.slug for c in courses}
     level_courses: dict[str, list] = defaultdict(list)
     for c in courses:
@@ -164,16 +201,18 @@ def load_students(db: Session, student_ids: list[uuid.UUID] | None = None) -> li
     if student_ids is not None:
         q = q.where(m.Student.id.in_(student_ids))
     students = db.scalars(q).all()
+    # load_meta needs the same rows: keep them for the rest of this request.
+    db.info.setdefault("memo:student_rows", {}).update({s.id: s for s in students})
     if not students:
         return []
     ids = [s.id for s in students] if student_ids is not None else None
 
-    terms = db.scalars(select(m.AcademicTerm).order_by(m.AcademicTerm.start_date)).all()
+    terms = all_terms(db)
     term_by_id = {t.id: t for t in terms}
     term_names = [t.name for t in terms]
     active = next((t for t in terms if t.is_active), terms[-1] if terms else None)
     active_idx = term_names.index(active.name) if active else -1
-    courses = {c.id: c for c in db.scalars(select(m.Course)).all()}
+    courses = {c.id: c for c in all_courses(db)}
     weeks = get_setting(db, "term_weeks", DEFAULT_TERM_WEEKS)
     current_week = get_setting(db, "current_week", 1)
 
@@ -237,7 +276,14 @@ def load_students(db: Session, student_ids: list[uuid.UUID] | None = None) -> li
             sc = scores[s.id][reg.course_id]
             assignments = [x for x in sc if x.kind == "assignment"]
             if assignments:
-                a["assignmentAvg"] = _round(sum(float(x.score) for x in assignments) / len(assignments))
+                recorded_average = sum(float(x.score) for x in assignments) / len(assignments)
+                a["assignmentAverageRecorded"] = round(recorded_average, 2)
+                a["assignmentCount"] = len(assignments)
+                a["assignmentScores"] = [
+                    {"week": x.week, "score": _num(x.score)}
+                    for x in sorted(assignments, key=lambda item: item.week)
+                ]
+                a["assignmentAvg"] = _round(recorded_average)
                 a["week"] = max(current_week, max(x.week for x in assignments))
             for x in sc:
                 if x.kind != "assignment":
@@ -330,8 +376,12 @@ def load_meta(db: Session, students: list[dict], rules: dict, ref: dict) -> dict
 
     by_id = {uuid.UUID(s["id"]): s for s in students}
     ids = list(by_id)
-    rows = {s.id: s for s in db.scalars(select(m.Student).where(m.Student.id.in_(ids))).all()}
-    slug_to_id = {c.slug: c.id for c in db.scalars(select(m.Course)).all()}
+    known = db.info.get("memo:student_rows", {})
+    if all(i in known for i in ids):
+        rows = {i: known[i] for i in ids}
+    else:
+        rows = {s.id: s for s in db.scalars(select(m.Student).where(m.Student.id.in_(ids))).all()}
+    slug_to_id = {c.slug: c.id for c in all_courses(db)}
 
     history = defaultdict(list)
     for a in db.scalars(select(m.StudentAssignment).where(m.StudentAssignment.student_id.in_(ids)).order_by(m.StudentAssignment.assigned_at)).all():

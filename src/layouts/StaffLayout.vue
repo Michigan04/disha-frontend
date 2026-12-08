@@ -24,7 +24,7 @@ async function refreshNotificationCount() {
   notificationRefreshInProgress = true
 
   try {
-    const notifications = await api.get('/notifications')
+    const notifications = await api.cached('/notifications', 30_000)
     unreadNotifications.value = notifications.filter((notification) => !notification.read).length
   } catch {
     // Keep the last successfully fetched count.
@@ -37,7 +37,6 @@ const ALL = [
   { to: '/staff', label: 'Overview', icon: 'grid', roles: ['admin', 'support'], exact: true },
   { to: '/staff/students', label: 'At-risk students', short: 'Students', icon: 'users', roles: ['admin', 'support'], badge: () => newHigh.value },
   { to: '/staff/interventions', label: 'Interventions', icon: 'board', roles: ['admin', 'support'], badge: () => due.value },
-  { to: '/staff/notifications', label: 'Notifications', icon: 'bell', roles: ['admin', 'support', 'instructor'], badge: () => unreadNotifications.value },
   { to: '/staff/course', label: 'My course', icon: 'courses', roles: ['instructor'] },
   { to: '/staff/reports', label: 'Reports', icon: 'chart', roles: ['admin'] },
   { to: '/staff/data', label: 'Data and system', short: 'Data', icon: 'upload', roles: ['admin'] },
@@ -64,11 +63,21 @@ function signOut() {
   <a class="skip" href="#content">Skip to content</a>
   <div class="shell">
     <aside class="rail" aria-label="Staff">
-      <RouterLink :to="auth.home" class="brand">
-        <BrandMark :size="30" />
-        <span>Disha</span>
-        <span class="tag">Staff</span>
-      </RouterLink>
+      <div class="rail-head">
+        <RouterLink :to="auth.home" class="brand">
+          <BrandMark :size="30" />
+          <span>Disha</span>
+          <span class="tag">Staff</span>
+        </RouterLink>
+        <RouterLink
+          to="/staff/notifications"
+          class="notification-link"
+          :aria-label="`Notifications, ${unreadNotifications} unread`"
+        >
+          <Icon name="bell" :size="20" />
+          <span v-if="unreadNotifications" class="notification-badge num">{{ unreadNotifications }}</span>
+        </RouterLink>
+      </div>
 
       <nav>
         <ul class="nav">
@@ -95,11 +104,21 @@ function signOut() {
     </aside>
 
     <header class="topbar">
-      <RouterLink :to="auth.home" class="brand small">
-        <BrandMark :size="26" />
-        <span>Disha</span>
-        <span class="tag">Staff</span>
-      </RouterLink>
+      <div class="brand-group">
+        <RouterLink :to="auth.home" class="brand small">
+          <BrandMark :size="26" />
+          <span>Disha</span>
+          <span class="tag">Staff</span>
+        </RouterLink>
+        <RouterLink
+          to="/staff/notifications"
+          class="notification-link"
+          :aria-label="`Notifications, ${unreadNotifications} unread`"
+        >
+          <Icon name="bell" :size="20" />
+          <span v-if="unreadNotifications" class="notification-badge num">{{ unreadNotifications }}</span>
+        </RouterLink>
+      </div>
       <div class="top-me">
         <span class="avatar sm" aria-hidden="true">{{ initials(auth.user.name) }}</span>
         <button type="button" class="icon-btn" aria-label="Sign out" @click="signOut"><Icon name="logout" :size="20" /></button>
@@ -163,6 +182,49 @@ function signOut() {
   font-size: 1.375rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+.rail-head,
+.brand-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification-link {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 50%;
+  color: #fff;
+  text-decoration: none;
+}
+
+.notification-link:hover,
+.notification-link.router-link-active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.notification-badge {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--tangerine);
+  color: var(--ink);
+  font-size: 0.625rem;
+  font-weight: 700;
 }
 
 .tag {
@@ -316,6 +378,10 @@ function signOut() {
   .brand.small {
     font-size: 1.125rem;
     padding: 0;
+  }
+
+  .brand-group {
+    justify-content: flex-start;
   }
 
   .top-me {

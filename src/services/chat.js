@@ -20,7 +20,7 @@ export const RESPONSE_SCHEMA = {
   required: ['answer', 'intent', 'key_points', 'actions', 'follow_up_questions', 'sources', 'confidence', 'escalate_to_human'],
   properties: {
     answer: { type: 'string', description: 'Plain-language answer, at most 3 sentences.' },
-    intent: { type: 'string', enum: ['support', 'cgpa', 'prediction', 'terms', 'oppe', 'failed_course', 'meetings', 'registration', 'general', 'out_of_scope'] },
+    intent: { type: 'string', enum: ['support', 'cgpa', 'prediction', 'terms', 'oppe', 'failed_course', 'meetings', 'registration', 'academic', 'risk', 'general', 'out_of_scope'] },
     key_points: { type: 'array', items: { type: 'string' }, maxItems: 4 },
     actions: {
       type: 'array',
@@ -28,7 +28,20 @@ export const RESPONSE_SCHEMA = {
       items: { type: 'object', required: ['label', 'route'], properties: { label: { type: 'string' }, route: { type: 'string' } } },
     },
     follow_up_questions: { type: 'array', items: { type: 'string' }, maxItems: 3 },
-    sources: { type: 'array', items: { type: 'object', required: ['title'], properties: { title: { type: 'string' } } } },
+    sources: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['title'],
+        properties: {
+          title: { type: 'string' },
+          academic_term: { type: 'string' },
+          version: { type: 'integer' },
+          page_start: { type: 'integer' },
+          page_end: { type: 'integer' },
+        },
+      },
+    },
     confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
     escalate_to_human: { type: 'boolean', description: 'True when a person (support staff or instructor) should follow up.' },
   },
@@ -47,6 +60,7 @@ export const chatState = reactive({ live: false, model: null, checked: false })
 export const MCP_TOOL_LABELS = {
   get_program_rules: 'Program rules',
   get_my_academic_summary: 'Your academic record',
+  search_academic_knowledge: 'Academic documents',
   get_my_upcoming_meetings: 'Upcoming meetings',
   get_student_risk: 'Student risk summary',
   get_student_interventions: 'Intervention history',
@@ -54,7 +68,7 @@ export const MCP_TOOL_LABELS = {
 
 export async function checkChatStatus() {
   try {
-    Object.assign(chatState, await api.get('/chat/status'))
+    Object.assign(chatState, await api.cached('/chat/status'))
   } catch {
     chatState.live = false
   }

@@ -4,11 +4,15 @@ import { computed } from 'vue'
 // Term GPA (dots) and CGPA after each term (line), on a 5 to 10 scale.
 // Terms marked `projected` are drawn dashed, to the right of a dotted divider that
 // marks the last completed term (for example "May 2026").
-const props = defineProps({ terms: { type: Array, required: true } })
+// `compact` is the smaller version used on the student dashboard.
+const props = defineProps({
+  terms: { type: Array, required: true },
+  compact: { type: Boolean, default: false },
+})
 
-const W = 640
-const H = 260
-const pad = { l: 40, r: 44, t: 40, b: 40 }
+const W = props.compact ? 440 : 640
+const H = props.compact ? 200 : 260
+const pad = props.compact ? { l: 32, r: 20, t: 36, b: 34 } : { l: 40, r: 44, t: 40, b: 40 }
 const yMin = 5
 const yMax = 10
 
@@ -29,14 +33,19 @@ const divider = computed(() => {
   return { x: (x(i) + x(i + 1)) / 2, label: lastDone.value.t.term }
 })
 
-const ticks = [5, 6, 7, 8, 9, 10]
+const ticks = props.compact ? [6, 8, 10] : [5, 6, 7, 8, 9, 10]
+// "May 2026" becomes "May '26" in the compact chart so the labels fit.
+const termLabel = (term) => {
+  const match = props.compact && term.match(/^([A-Za-z]+)\s+(\d{4})$/)
+  return match ? `${match[1]} '${match[2].slice(-2)}` : term
+}
 const summary = computed(() =>
   rows.value.map((t) => `${t.term}: ${t.projected ? 'projected ' : ''}term GPA ${t.termGpa ?? 'none'}, CGPA ${t.cgpaAfter}`).join('; '),
 )
 </script>
 
 <template>
-  <figure class="chart">
+  <figure class="chart" :class="{ compact }">
     <svg :viewBox="`0 0 ${W} ${H}`" role="img" :aria-label="`CGPA by term. ${summary}`">
       <g v-for="t in ticks" :key="t">
         <line :x1="pad.l" :x2="W - pad.r" :y1="y(t)" :y2="y(t)" stroke="var(--line)" />
@@ -44,7 +53,7 @@ const summary = computed(() =>
       </g>
       <g v-if="divider" class="divider">
         <line :x1="divider.x" :x2="divider.x" :y1="pad.t - 18" :y2="H - pad.b" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="2 5" stroke-linecap="round" />
-        <text :x="divider.x - 8" :y="pad.t - 22" text-anchor="end" class="zone">Completed · {{ divider.label }}</text>
+        <text :x="divider.x - 8" :y="pad.t - 22" text-anchor="end" class="zone">{{ compact ? termLabel(divider.label) : `Completed · ${divider.label}` }}</text>
         <text :x="divider.x + 8" :y="pad.t - 22" text-anchor="start" class="zone">Projected</text>
       </g>
       <path :d="solid" fill="none" stroke="var(--route)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
@@ -54,7 +63,7 @@ const summary = computed(() =>
         <circle v-if="t.projected" :cx="x(i)" :cy="y(t.cgpaAfter)" r="6" fill="var(--surface)" stroke="var(--route)" stroke-width="2.5" />
         <circle v-else :cx="x(i)" :cy="y(t.cgpaAfter)" r="6" fill="var(--route)" />
         <text :x="x(i)" :y="y(t.cgpaAfter) - 14" text-anchor="middle" class="val" :class="{ proj: t.projected }">{{ t.cgpaAfter.toFixed(2) }}</text>
-        <text :x="x(i)" :y="H - 12" text-anchor="middle" class="tick">{{ t.term }}</text>
+        <text :x="x(i)" :y="H - 12" text-anchor="middle" class="tick">{{ termLabel(t.term) }}</text>
       </g>
     </svg>
     <figcaption>
@@ -74,6 +83,20 @@ svg {
   width: 100%;
   height: auto;
   display: block;
+}
+
+.chart.compact .tick,
+.chart.compact .zone {
+  font-size: 11px;
+}
+
+.chart.compact .val {
+  font-size: 12px;
+}
+
+.chart.compact figcaption {
+  gap: 6px 12px;
+  font-size: 0.75rem;
 }
 
 .tick {

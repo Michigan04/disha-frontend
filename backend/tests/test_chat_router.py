@@ -56,8 +56,8 @@ def test_chat_uses_authenticated_server_context_not_browser_context(monkeypatch)
         monkeypatch,
         [{"role": "user", "content": "What is my CGPA?"}],
     )
-    async def load_context(url, token, role, intent, question):
-        seen["mcp_request"] = (url, token, role, intent, question)
+    async def load_context(url, token, role, intent, question, term_context=""):
+        seen["mcp_request"] = (url, token, role, intent, question, term_context)
         return {"student": {"name": "Verified"}}
 
     monkeypatch.setattr(chat_router, "load_chat_context", load_context)
@@ -101,6 +101,7 @@ def test_chat_uses_authenticated_server_context_not_browser_context(monkeypatch)
         "student",
         "cgpa",
         "What is my current CGPA?",
+        "What is my CGPA?",
     )
     assert seen["state"]["question"] == "What is my current CGPA?"
     assert seen["state"]["history"] == [{"role": "user", "content": "What is my CGPA?"}]
@@ -124,7 +125,7 @@ def test_chat_returns_explicit_error_when_mcp_is_unavailable(monkeypatch):
     monkeypatch.setattr(chat_router, "record_chat_signals", lambda *_args: {})
     _stub_chat_persistence(monkeypatch)
 
-    async def unavailable(*_args):
+    async def unavailable(*_args, **_kwargs):
         raise MCPToolError("The Disha MCP service could not provide academic data.")
 
     monkeypatch.setattr(chat_router, "load_chat_context", unavailable)

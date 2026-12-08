@@ -9,7 +9,7 @@
     "api/index.py": {
       "maxDuration": 30,
       "includeFiles": "backend/**",
-      "excludeFiles": "{node_modules,dist,src,public,backend/.venv}/**"
+      "excludeFiles": "{node_modules,dist,src,public,backend/.venv,backend/tests,backend/academic_docs}/**"
     }
   },
 

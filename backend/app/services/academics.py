@@ -151,25 +151,71 @@ def predict(student: dict, course_id: str, attempt: dict, ref: dict) -> dict | N
         return None
     a, q, adjust = attempt["assignmentAvg"], attempt.get("quiz1"), scheme.get("adjust", 0)
     expected = _clamp(a + adjust - 4 if q is None else 0.55 * a + 0.45 * q + adjust)
+    expected_formula = (
+        "clamp(assignmentAvg + adjust - 4, 0, 100)"
+        if q is None
+        else "clamp(0.55 * assignmentAvg + 0.45 * quiz1 + adjust, 0, 100)"
+    )
     total = 0.0
+    components = []
     for p in scheme["parts"]:
         if p["key"] == "assignments":
             v = a
+            recorded_score = attempt.get("assignmentAverageRecorded", a)
+            status = "recorded"
+            assumption = (
+                "The prediction engine uses the rounded assignmentAvg value."
+                if recorded_score != a
+                else None
+            )
         elif p["key"] == "quiz1" and q is not None:
             v = q
+            recorded_score = q
+            status = "recorded"
+            assumption = None
         elif attempt.get(p["key"]) is not None:
             v = attempt[p["key"]]
+            recorded_score = v
+            status = "recorded"
+            assumption = None
         else:
             v = expected
+            recorded_score = None
+            status = "estimated"
+            assumption = expected_formula
             if p.get("oppe"):
                 o = next((x for x in student["oppe"] if x["courseId"] == course_id and x["title"] == p["oppe"]), None)
                 if o and oppe_status(o) == "not_eligible":
                     v = 0  # a missed OPPE counts as zero
-        total += p["weight"] / 100 * v
+                    status = "missed_zero"
+                    assumption = "Not eligible for this OPPE; the prediction engine uses zero."
+        contribution = p["weight"] / 100 * v
+        total += contribution
+        components.append({
+            "key": p["key"],
+            "weight_percent": p["weight"],
+            "recorded_score": recorded_score,
+            "used_score": v,
+            "status": status,
+            "weighted_contribution": round(contribution, 4),
+            "assumption": assumption,
+        })
     score = js_round(_clamp(total) * 10) / 10
     bands = ref["gradeBands"]
     grade = next(b["grade"] for b in bands if score >= b["min"])
-    return {"score": score, "grade": grade}
+    return {
+        "score": score,
+        "grade": grade,
+        "provenance": {
+            "expected_score_for_missing_assessments": expected,
+            "expected_score_formula": expected_formula,
+            "adjustment": adjust,
+            "weighted_total_before_clamp": total,
+            "clamped_weighted_total": _clamp(total),
+            "score_rounding": "Clamp to 0-100, then round to one decimal using Math.round (half up).",
+            "components": components,
+        },
+    }
 
 
 # ---------- Reasons a student is flagged (what staff see) ----------

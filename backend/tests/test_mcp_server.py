@@ -34,6 +34,7 @@ def test_mcp_exposes_only_read_only_tools_without_identity_arguments():
         "get_my_academic_summary",
         "get_my_upcoming_meetings",
         "get_program_rules",
+        "search_academic_knowledge",
         "get_student_risk",
         "get_student_interventions",
     }

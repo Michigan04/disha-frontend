@@ -54,6 +54,9 @@ def get_db():
 @event.listens_for(Session, "after_flush")
 def _flushed(session, _ctx):
     session.info["changed"] = True
+    # Forget the per-request copies of small tables (services/records.py, "memo:").
+    for key in [k for k in session.info if isinstance(k, str) and k.startswith("memo:")]:
+        del session.info[key]
 
 
 @event.listens_for(Session, "do_orm_execute")

@@ -69,7 +69,7 @@ def recalculate(db: Session, when=None) -> list[dict]:
     latest = {a.student_id: a for a in db.scalars(
         select(m.RiskAssessment).distinct(m.RiskAssessment.student_id)
         .order_by(m.RiskAssessment.student_id, m.RiskAssessment.assessment_date.desc())).all()}
-    milestone_rows = db.scalars(select(m.AcademicMilestone).where(m.AcademicMilestone.is_active).order_by(m.AcademicMilestone.sequence_order)).all()
+    milestone_rows = records.active_milestones(db)
     student_ms = {(x.student_id, x.milestone_id): x for x in db.scalars(select(m.StudentMilestone)).all()}
 
     changes = []
@@ -124,24 +124,13 @@ def recalculate(db: Session, when=None) -> list[dict]:
 
 def record_snapshot(db: Session, levels: Counter) -> None:
     """Store this week's count per risk level (replacing an earlier count this week)."""
-    term = db.scalar(select(m.AcademicTerm).where(m.AcademicTerm.is_active))
+    term = records.active_term(db)
     if term is None:
         return
     week = int(records.get_setting(db, "current_week", 1) or 1)
     for level in ("high", "low", "none"):
         stmt = insert(m.RiskSnapshot).values(term_id=term.id, week=week, level=records.RISK_IN[level], students=levels[level])
         db.execute(stmt.on_conflict_do_update(index_elements=["term_id", "week", "level"], set_={"students": stmt.excluded.students}))
-
-
-def risk_trend(db: Session) -> dict:
-    """Weekly counts for the active term, for the Overview chart."""
-    term = db.scalar(select(m.AcademicTerm).where(m.AcademicTerm.is_active))
-    rows = db.scalars(select(m.RiskSnapshot).where(m.RiskSnapshot.term_id == term.id).order_by(m.RiskSnapshot.week)).all() if term else []
-    weeks = sorted({r.week for r in rows})
-    by = {(r.week, records.RISK_OUT[r.level]): r.students for r in rows}
-    return {"term": term.name if term else None, "labels": [f"W{w}" for w in weeks],
-            "high": [by.get((w, "high"), 0) for w in weeks], "low": [by.get((w, "low"), 0) for w in weeks],
-            "none": [by.get((w, "none"), 0) for w in weeks]}
 
 
 def notify_high_risk(db: Session, sid, student: dict, meta: dict, when) -> bool:
