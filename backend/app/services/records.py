@@ -276,7 +276,14 @@ def load_students(db: Session, student_ids: list[uuid.UUID] | None = None) -> li
             sc = scores[s.id][reg.course_id]
             assignments = [x for x in sc if x.kind == "assignment"]
             if assignments:
-                a["assignmentAvg"] = _round(sum(float(x.score) for x in assignments) / len(assignments))
+                recorded_average = sum(float(x.score) for x in assignments) / len(assignments)
+                a["assignmentAverageRecorded"] = round(recorded_average, 2)
+                a["assignmentCount"] = len(assignments)
+                a["assignmentScores"] = [
+                    {"week": x.week, "score": _num(x.score)}
+                    for x in sorted(assignments, key=lambda item: item.week)
+                ]
+                a["assignmentAvg"] = _round(recorded_average)
                 a["week"] = max(current_week, max(x.week for x in assignments))
             for x in sc:
                 if x.kind != "assignment":

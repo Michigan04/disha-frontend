@@ -8,14 +8,14 @@
 - audit_logs (actor_user_id): filtering the audit log by the person who acted.
 
 Revision ID: 5d1e8b3c7a42
-Revises: 4ac21df9870b
+Revises: 20261211_same_pdf_versions
 Create Date: 2026-12-08
 """
 from alembic import op
 
 
 revision = "5d1e8b3c7a42"
-down_revision = "4ac21df9870b"
+down_revision = "20261211_same_pdf_versions"
 branch_labels = None
 depends_on = None
 

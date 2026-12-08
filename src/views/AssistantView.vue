@@ -46,6 +46,18 @@ function formatHistoryDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString()
 }
 
+function formatSource(source) {
+  const details = []
+  if (Number.isInteger(source.version)) details.push(`Version ${source.version}`)
+  if (source.academic_term) details.push(source.academic_term)
+  if (Number.isInteger(source.page_start)) {
+    details.push(Number.isInteger(source.page_end) && source.page_end !== source.page_start
+      ? `pp. ${source.page_start}-${source.page_end}`
+      : `p. ${source.page_start}`)
+  }
+  return details.length ? `${source.title} (${details.join(', ')})` : source.title
+}
+
 async function scrollDown() {
   await nextTick()
   thread.value?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -232,7 +244,7 @@ onMounted(async () => {
 
               <div class="meta">
                 <span class="chip" :class="{ ok: m.data.confidence === 'high', low: m.data.confidence === 'low', route: m.data.confidence === 'medium' }">{{ CONFIDENCE[m.data.confidence] }}</span>
-                <span v-if="m.data.sources.length" class="muted src">From {{ m.data.sources.map((s) => s.title).join(', ') }}</span>
+                <span v-if="m.data.sources.length" class="muted src">From {{ m.data.sources.map(formatSource).join(', ') }}</span>
                 <button type="button" class="json-toggle" :aria-expanded="m.showJson" @click="m.showJson = !m.showJson">
                   <Icon name="code" :size="16" /> {{ m.showJson ? 'Hide JSON' : 'View JSON' }}
                 </button>

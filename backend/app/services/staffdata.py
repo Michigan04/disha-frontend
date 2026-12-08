@@ -91,11 +91,17 @@ def intervention_out(iv: m.Intervention, slug_of: dict) -> dict:
     }
 
 
-def load_interventions(db: Session, student_id: uuid.UUID | None = None) -> list[dict]:
+def load_interventions(
+    db: Session,
+    student_id: uuid.UUID | None = None,
+    student_ids: list[uuid.UUID] | None = None,
+) -> list[dict]:
     slug_of = {c.id: c.slug for c in all_courses(db)}
     q = select(m.Intervention).order_by(m.Intervention.created_at)
     if student_id:
         q = q.where(m.Intervention.student_id == student_id)
+    if student_ids is not None:
+        q = q.where(m.Intervention.student_id.in_(student_ids))
     return [intervention_out(iv, slug_of) for iv in db.scalars(q).all()]
 
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '../../stores/auth'
 import { useStaffStore } from '../../stores/staff'
 import { STAFF } from '../../data/staff'
@@ -11,11 +11,9 @@ import RiskChip from '../../components/staff/RiskChip.vue'
 
 const auth = useAuthStore()
 const staff = useStaffStore()
-// Support staff only ever see their own cases; administrators see the whole board.
-const scope = computed(() => (auth.role === 'support' ? 'mine' : 'all'))
 const type = ref('all')
 
-const inScope = (studentId) => scope.value === 'all' || staff.meta[studentId].owner === auth.user.staffId
+const inScope = (studentId) => auth.role !== 'support' || staff.meta[studentId]?.owner === auth.user.staffId
 
 const cases = computed(() =>
   staff.atRisk
@@ -28,10 +26,48 @@ const cases = computed(() =>
 )
 
 const COLUMNS = ['not_contacted', 'in_progress', 'no_response', 'escalated', 'resolved']
-const columns = computed(() => COLUMNS.map((key) => ({ key, ...OUTCOMES[key], items: cases.value.filter((c) => c.status === key) })))
+const COLUMN_PAGE_SIZE = 8
+const columnPages = reactive(Object.fromEntries(COLUMNS.map((key) => [key, 1])))
+const columns = computed(() => COLUMNS.map((key) => {
+  const items = cases.value.filter((c) => c.status === key)
+  const pageCount = Math.max(1, Math.ceil(items.length / COLUMN_PAGE_SIZE))
+  const page = Math.min(columnPages[key], pageCount)
+  const start = (page - 1) * COLUMN_PAGE_SIZE
+  return {
+    key,
+    ...OUTCOMES[key],
+    items,
+    page,
+    pageCount,
+    visibleItems: items.slice(start, start + COLUMN_PAGE_SIZE),
+  }
+}))
 const followUps = computed(() => staff.followUps.filter((f) => f.due && inScope(f.studentId)))
+const FOLLOW_UP_PAGE_SIZE = 6
+const followUpPage = ref(1)
+const followUpPageCount = computed(() => Math.max(1, Math.ceil(followUps.value.length / FOLLOW_UP_PAGE_SIZE)))
+const visibleFollowUps = computed(() => {
+  const page = Math.min(followUpPage.value, followUpPageCount.value)
+  const start = (page - 1) * FOLLOW_UP_PAGE_SIZE
+  return followUps.value.slice(start, start + FOLLOW_UP_PAGE_SIZE)
+})
+
+watch(type, () => {
+  for (const key of COLUMNS) columnPages[key] = 1
+})
+watch(followUpPageCount, (count) => {
+  followUpPage.value = Math.min(followUpPage.value, count)
+})
 
 const moved = ref('')
+function setColumnPage(key, page) {
+  columnPages[key] = Math.max(1, Math.min(page, columns.value.find((column) => column.key === key).pageCount))
+}
+
+function setFollowUpPage(page) {
+  followUpPage.value = Math.max(1, Math.min(page, followUpPageCount.value))
+}
+
 function move(c, outcome) {
   if (!outcome || outcome === c.status) return
   staff.setOutcome(c.r.id, outcome)
@@ -48,7 +84,8 @@ function move(c, outcome) {
     </header>
 
     <div class="bar">
-      <p class="scope"><Icon name="person" :size="16" /> {{ scope === 'mine' ? 'My cases' : 'All cases' }}</p>
+      <span v-if="auth.role === 'support'" class="scope-label">My cases</span>
+      <span v-else class="scope-label">All cases</span>
       <label class="type">
         <span>Last action</span>
         <select v-model="type">
@@ -61,7 +98,7 @@ function move(c, outcome) {
     <section class="due" aria-labelledby="due-h">
       <h2 id="due-h"><Icon name="clock" :size="20" /> Follow-ups due now <span class="num count">{{ followUps.length }}</span></h2>
       <ul v-if="followUps.length" class="due-list">
-        <li v-for="f in followUps" :key="f.id" :class="{ late: f.overdue }">
+        <li v-for="f in visibleFollowUps" :key="f.id" :class="{ late: f.overdue }">
           <RouterLink :to="`/staff/students/${f.studentId}`">
             <strong>{{ staff.row(f.studentId).name }}</strong>
             <span>{{ COURSES[f.courseId]?.name }}</span>
@@ -69,7 +106,12 @@ function move(c, outcome) {
           </RouterLink>
         </li>
       </ul>
-      <p v-else class="muted">No follow-ups due. Nothing is overdue.</p>
+      <nav v-if="followUps.length > FOLLOW_UP_PAGE_SIZE" class="pagination" aria-label="Follow-ups pagination">
+        <button type="button" :disabled="followUpPage <= 1" @click="setFollowUpPage(followUpPage - 1)">Previous</button>
+        <span>Page {{ Math.min(followUpPage, followUpPageCount) }} of {{ followUpPageCount }}</span>
+        <button type="button" :disabled="followUpPage >= followUpPageCount" @click="setFollowUpPage(followUpPage + 1)">Next</button>
+      </nav>
+      <p v-if="!followUps.length" class="muted">No follow-ups due. Nothing is overdue.</p>
     </section>
 
     <p v-if="moved" class="toast" role="status"><Icon name="check" :size="18" /> {{ moved }}</p>
@@ -81,7 +123,7 @@ function move(c, outcome) {
           <span class="num n">{{ col.items.length }}</span>
         </header>
         <ul>
-          <li v-for="c in col.items" :key="c.r.id" class="card">
+          <li v-for="c in col.visibleItems" :key="c.r.id" class="card">
             <div class="c-top">
               <RouterLink :to="`/staff/students/${c.r.id}`" class="nm">{{ c.r.name }}</RouterLink>
               <RiskChip :level="c.r.risk.level" :is-new="c.r.isNew" />
@@ -106,21 +148,17 @@ function move(c, outcome) {
           </li>
           <li v-if="!col.items.length" class="empty">None</li>
         </ul>
+        <nav v-if="col.pageCount > 1" class="pagination column-pagination" :aria-label="`${col.label} cases pagination`">
+          <button type="button" :disabled="col.page <= 1" @click="setColumnPage(col.key, col.page - 1)">Previous</button>
+          <span>Page {{ col.page }} of {{ col.pageCount }}</span>
+          <button type="button" :disabled="col.page >= col.pageCount" @click="setColumnPage(col.key, col.page + 1)">Next</button>
+        </nav>
       </section>
     </div>
   </div>
 </template>
 
 <style scoped>
-.scope {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: var(--ink-2);
-  padding-bottom: 8px;
-}
-
 .wide {
   max-width: 1320px;
 }
@@ -133,32 +171,47 @@ function move(c, outcome) {
   margin-bottom: 18px;
 }
 
-.seg {
-  display: inline-flex;
-  padding: 4px;
-  border-radius: 12px;
+.scope-label {
+  padding: 9px 14px;
+  border-radius: 10px;
   background: var(--surface);
   border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-weight: 600;
 }
 
-.seg button {
-  border: 0;
-  background: none;
-  padding: 7px 14px;
-  border-radius: 9px;
-  font-weight: 500;
+.pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.pagination button {
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--ink-2);
+  padding: 5px 9px;
   cursor: pointer;
 }
 
-.seg button.on {
-  background: var(--ink);
-  color: #fff;
+.pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
-.seg button:disabled {
-  opacity: 0.45;
-  cursor: default;
+.column-pagination {
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 0.75rem;
+}
+
+.column-pagination button {
+  padding: 5px 6px;
 }
 
 .type {

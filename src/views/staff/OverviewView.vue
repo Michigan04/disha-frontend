@@ -3,9 +3,10 @@
 //
 // A plain, read-at-a-glance page:
 //   1. Greeting with a one-line summary, and today's meetings.
-//   2. An alert for students who just moved to High risk.
-//   3. Follow-ups that are due, oldest first.
-//   4. Support staff: their own cases. Administrators: caseload per staff member
+//   2. "At a glance": four plain numbers and one bar showing how cases split by risk.
+//   3. An alert for students who just moved to High risk.
+//   4. Follow-ups that are due, oldest first.
+//   5. Support staff: their own cases. Administrators: caseload per staff member
 //      and the state of data imports.
 import { computed } from 'vue'
 import { useAuthStore } from '../../stores/auth'
@@ -37,6 +38,36 @@ const overdue = computed(() => follow.value.filter((f) => f.overdue))
 const lastImport = computed(() => staff.imports[0])
 const failedJobs = computed(() => staff.jobs.filter((j) => j.status === 'failed'))
 const events = computed(() => staffEvents(myId.value))
+
+// "At a glance" numbers. Administrators see the whole cohort, support staff their cases.
+const glance = computed(() => {
+  if (isAdmin.value) {
+    return [
+      { n: high.value.length, label: 'High risk', to: { path: '/staff/students', query: { risk: 'high' } }, tone: 'high' },
+      { n: low.value.length, label: 'Low risk', to: { path: '/staff/students', query: { risk: 'low' } } },
+      { n: unassigned.value.length, label: 'High risk, no owner', to: { path: '/staff/students', query: { owner: 'none', risk: 'high' } }, tone: unassigned.value.length ? 'high' : '' },
+      { n: dueNow.value.length, label: 'Follow-ups due', to: '/staff/interventions', tone: overdue.value.length ? 'high' : '' },
+    ]
+  }
+  return [
+    { n: mine.value.length, label: 'My open cases', to: { path: '/staff/students', query: { owner: 'me' } } },
+    { n: mine.value.filter((r) => r.risk.level === 'high').length, label: 'High risk', to: { path: '/staff/students', query: { owner: 'me', risk: 'high' } }, tone: 'high' },
+    { n: dueNow.value.length, label: 'Follow-ups due', to: '/staff/interventions' },
+    { n: overdue.value.length, label: 'Overdue', to: '/staff/interventions', tone: overdue.value.length ? 'high' : '' },
+  ]
+})
+
+// One horizontal bar: how the students in view split between High, Low and no risk.
+const split = computed(() => {
+  const group = isAdmin.value ? staff.rows : mine.value
+  const count = (level) => group.filter((r) => r.risk.level === level).length
+  const parts = [
+    { key: 'high', label: 'High risk', n: count('high') },
+    { key: 'low', label: 'Low risk', n: count('low') },
+    { key: 'none', label: 'On track', n: group.length - count('high') - count('low') },
+  ].filter((p) => p.n)
+  return { total: group.length, parts }
+})
 </script>
 
 <template>
@@ -59,6 +90,27 @@ const events = computed(() => staffEvents(myId.value))
       </header>
       <TodayCard :events="events" />
     </div>
+
+    <section class="glance" aria-labelledby="g-h">
+      <h2 id="g-h" class="sr-only">At a glance</h2>
+      <ul class="figures">
+        <li v-for="g in glance" :key="g.label">
+          <RouterLink :to="g.to">
+            <span class="fig num" :class="g.tone">{{ g.n }}</span>
+            <span class="fig-label">{{ g.label }}</span>
+          </RouterLink>
+        </li>
+      </ul>
+      <div v-if="split.total" class="split">
+        <div class="bar" role="img" :aria-label="split.parts.map((p) => `${p.n} ${p.label}`).join(', ')">
+          <span v-for="p in split.parts" :key="p.key" :class="p.key" :style="{ flexGrow: p.n }"></span>
+        </div>
+        <p class="split-key">
+          <span v-for="p in split.parts" :key="p.key"><i :class="p.key"></i>{{ p.label }} <strong class="num">{{ p.n }}</strong></span>
+          <span class="muted">of {{ split.total }} {{ isAdmin ? 'students' : 'cases' }}</span>
+        </p>
+      </div>
+    </section>
 
     <section v-if="newHigh.length" class="alert" aria-labelledby="alert-h">
       <div>
@@ -178,6 +230,106 @@ const events = computed(() => staffEvents(myId.value))
   align-items: center;
   gap: 6px;
   margin-top: 12px;
+}
+
+.glance {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: center;
+  padding: 20px 4px 28px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.figures li + li {
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+}
+
+.figures a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.fig {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.fig.high {
+  color: var(--high);
+}
+
+.fig-label {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.figures a:hover .fig-label {
+  color: var(--route-ink);
+  text-decoration: underline;
+}
+
+.bar {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+}
+
+.bar span {
+  border-radius: 999px;
+  min-width: 6px;
+}
+
+.bar .high,
+.split-key i.high {
+  background: var(--high);
+}
+
+.bar .low,
+.split-key i.low {
+  background: var(--low-fill);
+}
+
+.bar .none,
+.split-key i.none {
+  background: var(--line-2);
+}
+
+.split-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.split-key i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+.split-key strong {
+  font-weight: 600;
 }
 
 .alert {
@@ -309,9 +461,24 @@ const events = computed(() => staffEvents(myId.value))
 }
 
 @media (max-width: 1100px) {
+  .glance {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
   .head-row {
     grid-template-columns: 1fr;
     gap: 18px;
+  }
+}
+
+@media (max-width: 600px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 16px;
+  }
+  .figures li:nth-child(3) {
+    border-left: 0;
+    padding-left: 0;
   }
 }
 

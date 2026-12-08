@@ -3,30 +3,10 @@ import { computed } from 'vue'
 import { useStudentStore } from '../stores/student'
 import GpaChart from '../components/GpaChart.vue'
 import { COURSES } from '../data/courses'
-import { isFail, isPass } from '../utils/progress'
-import { predict } from '../utils/predict'
-import { FAIL_GRADE, GRADE_POINTS } from '../data/rules'
+import { isFail } from '../utils/progress'
 
 const store = useStudentStore()
 
-// Completed terms keep their real CGPA. Terms still in progress get a projected CGPA:
-// the passed courses so far plus each current course at its predicted grade.
-const chartTerms = computed(() => {
-  const s = store.student
-  const graded = s.attempts.filter(isPass).map((a) => ({ courseId: a.courseId, grade: a.grade, term: a.term }))
-  return store.terms.map((t, i) => {
-    if (!t.inProgress) return t
-    const projected = t.attempts
-      .filter((a) => a.inProgress)
-      .map((a) => ({ courseId: a.courseId, grade: predict(s, a.courseId, a)?.grade, term: a.term }))
-      .filter((a) => a.grade && a.grade !== FAIL_GRADE)
-    const upTo = [...graded.filter((a) => s.terms.indexOf(a.term) <= i), ...projected]
-    const credits = upTo.reduce((n, a) => n + COURSES[a.courseId].credits, 0)
-    if (!credits) return t
-    const points = upTo.reduce((n, a) => n + COURSES[a.courseId].credits * GRADE_POINTS[a.grade], 0)
-    return { ...t, cgpaAfter: Math.round((points / credits) * 100) / 100, projected: true }
-  })
-})
 const left = computed(() => store.rule.limitTerms - store.termNumber)
 const used = computed(() => (store.termNumber / store.rule.limitTerms) * 100)
 const doneTotal = computed(() => store.done.courses + store.done.projects)
@@ -52,7 +32,7 @@ function result(a) {
         <h2 id="cg-h">CGPA</h2>
         <p class="big num">{{ store.cgpa?.toFixed(2) ?? 'None yet' }}</p>
         <p class="muted">Credit-weighted average of the {{ doneTotal }} {{ doneTotal === 1 ? 'course' : 'courses' }} you have passed. Courses not yet cleared are not counted.</p>
-        <GpaChart :terms="chartTerms" />
+        <GpaChart :terms="store.chartTerms" />
       </section>
 
       <section class="panel tm" aria-labelledby="tm-h">

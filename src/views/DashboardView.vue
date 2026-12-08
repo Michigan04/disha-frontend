@@ -7,7 +7,7 @@ import RouteTrack from '../components/RouteTrack.vue'
 import RiskPanel from '../components/RiskPanel.vue'
 import MeetingList from '../components/MeetingList.vue'
 import OppeList from '../components/OppeList.vue'
-import Sparkline from '../components/Sparkline.vue'
+import GpaChart from '../components/GpaChart.vue'
 import StatusChip from '../components/StatusChip.vue'
 import Icon from '../components/Icon.vue'
 import AiMark from '../components/AiMark.vue'
@@ -31,7 +31,6 @@ const summary = computed(() => {
   return `${head} Next milestone: ${need} by term ${m.byTerm} (${m.termLabel}).`
 })
 
-const trend = computed(() => store.terms.map((t) => t.cgpaAfter))
 const lastTerm = computed(() => [...store.terms].reverse().find((t) => !t.inProgress))
 const upcoming = computed(() => cal.events.filter((e) => e.start > new Date() && !isToday(e.start)).slice(0, 3))
 const predicted = (c) => predict(s.value, c.course.id, c.attempt)
@@ -78,7 +77,7 @@ function ask(q) {
             <RouterLink to="/progress">Details</RouterLink>
           </div>
           <span class="big num">{{ store.cgpa?.toFixed(2) ?? 'None yet' }}</span>
-          <Sparkline class="cgpa-line" :values="trend" :w="300" :h="64" fluid label="CGPA by term" />
+          <GpaChart class="cgpa-chart" :terms="store.chartTerms" compact />
           <p class="muted small">
             From {{ doneTotal }} completed {{ doneTotal === 1 ? 'course' : 'courses' }}.
             <template v-if="lastTerm && lastTerm.fails">{{ lastTerm.term }}: {{ lastTerm.fails }} course not cleared.</template>
@@ -264,9 +263,8 @@ function ask(q) {
   letter-spacing: -0.02em;
 }
 
-.cgpa-line {
+.cgpa-chart {
   margin: 14px 0 0;
-  max-height: 72px;
 }
 
 .small {

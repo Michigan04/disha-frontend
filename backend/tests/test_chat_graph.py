@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from app.services.chat_graph import ChatGraphError, build_chat_graph, classify_intent
+from app.services.chat_graph import ChatGraphError, _chat_messages, build_chat_graph, classify_intent
 from app.services.mcp_client import MCPContext, MCPToolError
 
 
@@ -48,6 +48,252 @@ def test_graph_retrieves_mcp_context_and_removes_external_routes():
     assert seen["mcp_tools"] == ["get_program_rules", "get_my_academic_summary"]
     assert result["response"]["intent"] == "cgpa"
     assert result["response"]["actions"] == [{"label": "Open progress", "route": "/progress"}]
+
+
+def test_academic_policy_query_retrieves_and_cites_document_metadata():
+    question = (
+        "According to the September 2026 Grading Document, what are the assessment "
+        "components and grading rules applicable to my courses?"
+    )
+    document = {
+        "title": "September Grading Document",
+        "academic_term": "September 2026",
+        "document_type": "grading_policy",
+        "version": 2,
+        "page_start": 3,
+        "page_end": 4,
+        "content": "Assessment components and grading rules.",
+    }
+    seen = {}
+
+    def generate(state):
+        seen["context"] = state["context"]
+        return {"response": answer(intent=state["intent"])}
+
+    async def context_loader(intent):
+        seen["retrieved_intent"] = intent
+        return MCPContext(
+            {
+                "student": {"courses": [{"name": "Statistics II"}]},
+                "academic_knowledge": {
+                    "resolved_term": "September 2026",
+                    "grading_policy_available": True,
+                    "documents": [document],
+                },
+            },
+            (
+                "get_program_rules",
+                "get_my_academic_summary",
+                "search_academic_knowledge",
+            ),
+        )
+
+    result = asyncio.run(build_chat_graph(generate).ainvoke(
+        {"question": question, "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    assert result["intent"] == "academic"
+    assert seen["retrieved_intent"] == "academic"
+    assert seen["context"]["academic_knowledge"]["documents"] == [document]
+    assert result["mcp_tools"][-1] == "search_academic_knowledge"
+    assert result["response"]["intent"] == "academic"
+    assert result["response"]["sources"] == [
+        {
+            "title": "September Grading Document",
+            "academic_term": "September 2026",
+            "version": 2,
+            "page_start": 3,
+            "page_end": 4,
+        },
+        {"title": "Your academic record"},
+    ]
+
+
+def test_academic_policy_without_retrieved_chunks_does_not_invent_an_answer():
+    async def context_loader(_intent):
+        return MCPContext(
+            {
+                "academic_knowledge": {
+                    "resolved_term": "September 2026",
+                    "grading_policy_available": False,
+                    "documents": [],
+                },
+            },
+            ("get_program_rules", "get_my_academic_summary", "search_academic_knowledge"),
+        )
+
+    result = asyncio.run(build_chat_graph(
+        lambda _state: {"response": answer(answer="The final exam is worth 40%.", intent="academic")}
+    ).ainvoke(
+        {"question": "What are the assessment rules for September 2026?", "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    assert "No active grading document was returned for September 2026." in result["response"]["answer"]
+    assert "40%" not in result["response"]["answer"]
+    assert result["response"]["sources"] == []
+    assert result["response"]["confidence"] == "low"
+
+
+def test_unresolved_term_is_reported_instead_of_using_global_active_term():
+    async def context_loader(_intent):
+        return MCPContext(
+            {
+                "academic_knowledge": {
+                    "resolved_term": None,
+                    "grading_policy_available": None,
+                    "documents": [],
+                },
+            },
+            ("get_program_rules", "get_my_academic_summary", "search_academic_knowledge"),
+        )
+
+    result = asyncio.run(build_chat_graph(
+        lambda _state: {"response": answer(intent="academic")}
+    ).ainvoke(
+        {"question": "What are the assessment weightages for my courses?", "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    assert "current academic term could not be established" in result["response"]["answer"]
+    assert "September 2026" not in result["response"]["answer"]
+    assert result["response"]["confidence"] == "low"
+
+
+def test_prediction_breakdown_keeps_policy_and_prediction_provenance_distinct():
+    question = "What is my predicted final score calculation?"
+    document = {
+        "title": "September Grading Document",
+        "document_type": "grading_policy",
+        "academic_term": "September 2026",
+        "version": 2,
+        "page_start": 9,
+        "page_end": 10,
+        "content": "Policy uses a max of two weighted assessment formulas.",
+    }
+    prediction = {
+        "scheme_source": "CourseContent",
+        "scheme": {
+            "parts": [
+                {"key": "assignments", "weight": 10},
+                {"key": "quiz1", "weight": 20},
+                {"key": "quiz2", "weight": 20},
+                {"key": "endterm", "weight": 50},
+            ],
+            "adjust": -2,
+        },
+        "components": [
+            {
+                "key": "quiz2",
+                "weight_percent": 20,
+                "recorded_score": None,
+                "used_score": 67.9,
+                "status": "estimated",
+                "weighted_contribution": 13.58,
+            },
+        ],
+    }
+    seen = {}
+
+    def generate(state):
+        seen["context"] = state["context"]
+        return {
+            "response": answer(
+                answer="The recorded scores and prediction estimates are distinct from the policy.",
+                intent=state["intent"],
+            )
+        }
+
+    async def context_loader(_intent):
+        return MCPContext(
+            {
+                "student": {
+                    "current_term": "September 2026",
+                    "courses": [{
+                        "name": "Statistics for Data Science II",
+                        "recorded_assessments": {"quiz1": 60, "quiz2": None},
+                        "prediction_provenance": prediction,
+                    }],
+                },
+                "academic_knowledge": {
+                    "resolved_term": "September 2026",
+                    "grading_policy_available": True,
+                    "documents": [document],
+                },
+            },
+            ("get_my_academic_summary", "search_academic_knowledge"),
+        )
+
+    result = asyncio.run(build_chat_graph(generate).ainvoke(
+        {"question": question, "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    assert result["intent"] == "prediction"
+    assert seen["context"]["student"]["courses"][0]["recorded_assessments"]["quiz2"] is None
+    assert seen["context"]["student"]["courses"][0]["prediction_provenance"] == prediction
+    assert result["response"]["sources"] == [
+        {
+            "title": "September Grading Document",
+            "academic_term": "September 2026",
+            "version": 2,
+            "page_start": 9,
+            "page_end": 10,
+        },
+        {"title": "Your academic record"},
+    ]
+
+
+def test_chat_prompt_distinguishes_recorded_marks_estimates_and_policy():
+    prompt = _chat_messages({
+        "question": "Explain the prediction weights and policy.",
+        "context": {
+            "student": {"courses": []},
+            "academic_knowledge": {"resolved_term": "September 2026"},
+        },
+    })[0]["content"]
+
+    assert "label recorded marks as recorded, estimated inputs as estimates" in prompt
+    assert "not necessarily official policy" in prompt
+    assert "compare the two sources explicitly" in prompt
+    assert "never substitute the globally active term" in prompt
+
+
+def test_risk_answer_uses_recorded_reasons_without_inventing_assessment_timing():
+    seen = {}
+
+    def generate(state):
+        seen["intent"] = state["intent"]
+        return {
+            "response": answer(
+                answer="Programming in Python is closer to its final assessment.",
+                intent=state["intent"],
+            )
+        }
+
+    async def context_loader(intent):
+        seen["retrieved_intent"] = intent
+        return MCPContext(
+            {
+                "risk": {
+                    "level": "high",
+                    "reasons": [{"key": "failed_attempt", "text": "One course has a failed attempt."}],
+                },
+                "program_rules": {"version": "current"},
+            },
+            ("get_program_rules", "get_my_academic_summary"),
+        )
+
+    result = asyncio.run(build_chat_graph(generate).ainvoke(
+        {"question": "Why is my academic risk high?", "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    assert seen == {"intent": "risk", "retrieved_intent": "risk"}
+    assert result["response"]["intent"] == "risk"
+    assert "One course has a failed attempt." in result["response"]["answer"]
+    assert "closer to its final assessment" not in result["response"]["answer"]
 
 
 def test_live_session_question_routes_to_upcoming_meetings_tool():
@@ -445,6 +691,15 @@ def test_scope_guardrail_refuses_quiz_solutions_and_standalone_arithmetic_withou
 
     assert classify_intent("What is 23 * 4?") == "out_of_scope"
     assert classify_intent("What is my CGPA?") == "cgpa"
+    assert classify_intent(
+        "According to the September 2026 Grading Document, what are the assessment components and grading rules applicable to my courses?"
+    ) == "academic"
+    assert classify_intent(
+        "What does the Student Handbook say about academic integrity?"
+    ) == "academic"
+    assert classify_intent("What are the weightages for my courses?") == "academic"
+    assert classify_intent("What does this academic document say about my courses?") == "academic"
+    assert classify_intent("Why is my academic risk high?") == "risk"
     assert classify_intent("I feel overwhelmed", {"distress_detected": True}) == "support"
 
 
@@ -488,3 +743,132 @@ def test_distress_cue_is_acknowledged_even_when_the_question_is_about_cgpa():
     assert result["intent"] == "cgpa"
     assert "feels stressful" in result["response"]["answer"]
     assert any("message text is not included" in point for point in result["response"]["key_points"])
+
+def test_hybrid_personal_assessment_question_routes_to_prediction():
+    question = (
+        "For Statistics for Data Science II, show my recorded assessment scores "
+        "and explain how they contribute to my current predicted final score. "
+        "List the exact marks and weightages used for each component."
+    )
+
+    assert classify_intent(question) == "prediction"
+    assert classify_intent("What are the weightages for my courses?") == "academic"
+
+
+def test_named_course_assessment_breakdown_uses_snapshot_values():
+    question = (
+        "For Statistics for Data Science II, show my recorded assessment scores "
+        "and explain how they contribute to my current predicted final score. "
+        "List the exact marks and weightages used for each component."
+    )
+
+    prediction = {
+        "scheme_source": "CourseContent",
+        "scheme": {
+            "parts": [
+                {"key": "assignments", "weight": 10},
+                {"key": "quiz1", "weight": 20},
+                {"key": "quiz2", "weight": 20},
+                {"key": "endterm", "weight": 50},
+            ],
+            "adjust": -2,
+        },
+        "components": [
+            {
+                "key": "assignments",
+                "weight_percent": 10,
+                "recorded_score": 77.5,
+                "used_score": 78,
+                "status": "recorded",
+                "weighted_contribution": 7.8,
+            },
+            {
+                "key": "quiz1",
+                "weight_percent": 20,
+                "recorded_score": 60,
+                "used_score": 60,
+                "status": "recorded",
+                "weighted_contribution": 12,
+            },
+            {
+                "key": "quiz2",
+                "weight_percent": 20,
+                "recorded_score": None,
+                "used_score": 67.9,
+                "status": "estimated",
+                "weighted_contribution": 13.58,
+            },
+            {
+                "key": "endterm",
+                "weight_percent": 50,
+                "recorded_score": None,
+                "used_score": 67.9,
+                "status": "estimated",
+                "weighted_contribution": 33.95,
+            },
+        ],
+    }
+
+    document = {
+        "title": "September Grading Document",
+        "document_type": "grading_policy",
+        "academic_term": "September 2026",
+        "version": 2,
+        "page_start": 9,
+        "page_end": 10,
+        "content": "Policy uses a max of two weighted assessment formulas.",
+    }
+
+    async def context_loader(_intent):
+        return MCPContext(
+            {
+                "student": {
+                    "current_term": "September 2026",
+                    "courses": [{
+                        "name": "Statistics for Data Science II",
+                        "predicted_score": 67.3,
+                        "predicted_grade": "C",
+                        "recorded_assessments": {
+                            "term": "September 2026",
+                            "assignment_average": 77.5,
+                            "assignment_count": 2,
+                            "quiz1": 60,
+                            "quiz2": None,
+                            "endterm": None,
+                            "other_scores": {"oppe1": 65},
+                        },
+                        "prediction_provenance": prediction,
+                    }],
+                },
+                "academic_knowledge": {
+                    "resolved_term": "September 2026",
+                    "grading_policy_available": True,
+                    "documents": [document],
+                },
+            },
+            ("get_my_academic_summary", "search_academic_knowledge"),
+        )
+
+    result = asyncio.run(build_chat_graph(
+        lambda state: {
+            "response": answer(intent=state["intent"])
+        }
+    ).ainvoke(
+        {"question": question, "history": []},
+        config={"configurable": {"mcp_context_loader": context_loader}},
+    ))
+
+    response = result["response"]
+    text = response["answer"]
+
+    assert result["intent"] == "prediction"
+    assert "Assignment average: 77.5" in text
+    assert "Quiz 1: 60" in text
+    assert "Quiz 2: unavailable" in text
+    assert "oppe1: 65" in text
+    assert "weight 20%" in text
+    assert "weighted contribution 13.58" in text
+    assert "status estimated" in text
+    assert "predicted final score: 67.3" in text
+    assert "CourseContent" in text
+    assert response["escalate_to_human"] is False
