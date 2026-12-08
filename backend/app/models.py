@@ -761,6 +761,18 @@ class AcademicKnowledgeChunk(Base):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
         Index("ix_academic_chunks_document_id", "document_id"),
+        Index(
+            "ix_academic_chunks_embedding_remote_hnsw",
+            "embedding_remote",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding_remote": "vector_cosine_ops"},
+        ),
+        # Keyword search, used when the embedding model is unreachable (Vercel).
+        Index(
+            "ix_academic_chunks_content_fts",
+            text("to_tsvector('english'::regconfig, content)"),
+            postgresql_using="gin",
+        ),
     )
 
     id: Mapped[uuid.UUID] = UUID_PK()
@@ -771,7 +783,10 @@ class AcademicKnowledgeChunk(Base):
     page_start: Mapped[int] = mapped_column(Integer)
     page_end: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list[float]] = mapped_column(Vector(768))
+    # Nomic (Ollama) vector; empty when the passage was indexed without Ollama.
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(768), nullable=True)
+    # Free OpenRouter vector, used where Ollama is not available (Vercel).
+    embedding_remote: Mapped[list[float] | None] = mapped_column(Vector(1024), nullable=True)
 
     document: Mapped["AcademicDocument"] = relationship(
         back_populates="chunks"
