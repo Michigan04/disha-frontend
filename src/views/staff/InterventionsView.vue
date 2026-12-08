@@ -11,7 +11,8 @@ import RiskChip from '../../components/staff/RiskChip.vue'
 
 const auth = useAuthStore()
 const staff = useStaffStore()
-const scope = ref(auth.role === 'support' ? 'mine' : 'all')
+// Support staff only ever see their own cases; administrators see the whole board.
+const scope = computed(() => (auth.role === 'support' ? 'mine' : 'all'))
 const type = ref('all')
 
 const inScope = (studentId) => scope.value === 'all' || staff.meta[studentId].owner === auth.user.staffId
@@ -47,10 +48,7 @@ function move(c, outcome) {
     </header>
 
     <div class="bar">
-      <div class="seg" role="group" aria-label="Whose cases">
-        <button type="button" :class="{ on: scope === 'mine' }" :aria-pressed="scope === 'mine'" :disabled="!auth.user.staffId || auth.role === 'admin'" @click="scope = 'mine'">My cases</button>
-        <button type="button" :class="{ on: scope === 'all' }" :aria-pressed="scope === 'all'" @click="scope = 'all'">Everyone’s</button>
-      </div>
+      <p class="scope"><Icon name="person" :size="16" /> {{ scope === 'mine' ? 'My cases' : 'All cases' }}</p>
       <label class="type">
         <span>Last action</span>
         <select v-model="type">
@@ -114,6 +112,15 @@ function move(c, outcome) {
 </template>
 
 <style scoped>
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ink-2);
+  padding-bottom: 8px;
+}
+
 .wide {
   max-width: 1320px;
 }
