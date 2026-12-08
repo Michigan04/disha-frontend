@@ -1,4 +1,4 @@
-﻿"""Index academic PDFs into PostgreSQL with Nomic embeddings."""
+"""Index academic PDFs into PostgreSQL with Nomic embeddings."""
 
 import hashlib
 import logging
@@ -10,9 +10,43 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from .academic_documents import extract_pdf_pages, chunk_academic_pages
 from .academic_terms import normalize_academic_term
-from .embeddings import embed_document
+from .embeddings import embed_document, embed_documents_remote, remote_embeddings_enabled
 
 logger = logging.getLogger(__name__)
+
+
+def embed_chunks(texts: list[str]) -> tuple[list, list]:
+    """Embed passages with every model available: Ollama (local) and the free OpenRouter
+    model (works on Vercel). Either may be missing, but not both."""
+    try:
+        local = [embed_document(text) for text in texts]
+    except RuntimeError as exc:
+        logger.warning("Ollama embeddings unavailable (%s); indexing with OpenRouter only", exc)
+        local = [None] * len(texts)
+    remote = [None] * len(texts)
+    if remote_embeddings_enabled():
+        try:
+            remote = embed_documents_remote(texts)
+        except RuntimeError as exc:
+            logger.warning("OpenRouter embeddings unavailable (%s)", exc)
+    if texts and local[0] is None and remote[0] is None:
+        raise RuntimeError("No embedding service is reachable (Ollama or OpenRouter).")
+    return local, remote
+
+
+def backfill_remote_embeddings(db: Session) -> int:
+    """Add OpenRouter vectors to passages indexed before they existed. Returns the count."""
+    rows = db.scalars(
+        select(m.AcademicKnowledgeChunk).where(m.AcademicKnowledgeChunk.embedding_remote.is_(None))
+        .order_by(m.AcademicKnowledgeChunk.document_id, m.AcademicKnowledgeChunk.chunk_index)
+    ).all()
+    for start in range(0, len(rows), 64):
+        batch = rows[start:start + 64]
+        for row, vector in zip(batch, embed_documents_remote([row.content for row in batch])):
+            row.embedding_remote = vector
+        db.commit()
+        logger.info("Backfilled %s of %s passages", start + len(batch), len(rows))
+    return len(rows)
 
 
 class DuplicateAcademicDocumentError(ValueError):
@@ -145,9 +179,8 @@ def index_academic_pdf(
 
         knowledge_chunks = []
 
-        for chunk in chunks:
-            embedding = embed_document(chunk.content)
-
+        local_vectors, remote_vectors = embed_chunks([chunk.content for chunk in chunks])
+        for chunk, embedding, embedding_remote in zip(chunks, local_vectors, remote_vectors):
             knowledge_chunks.append(
                 m.AcademicKnowledgeChunk(
                     document_id=document.id,
@@ -156,6 +189,7 @@ def index_academic_pdf(
                     page_end=chunk.page_end,
                     content=chunk.content,
                     embedding=embedding,
+                    embedding_remote=embedding_remote,
                 )
             )
 
@@ -172,4 +206,17 @@ def index_academic_pdf(
 
     except Exception:
         db.rollback()
-        raise
+        raise
+
+
+if __name__ == "__main__":
+    # python -m app.services.academic_indexer --backfill-remote
+    import sys
+
+    from ..database import SessionLocal
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if "--backfill-remote" not in sys.argv:
+        sys.exit("Usage: python -m app.services.academic_indexer --backfill-remote")
+    with SessionLocal() as session:
+        print(f"Added OpenRouter vectors to {backfill_remote_embeddings(session)} passages.")
