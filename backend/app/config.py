@@ -79,7 +79,17 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 768
     embedding_timeout_seconds: int = 60
     openrouter_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
-    openrouter_model: str = "mistralai/mistral-small-3.2-24b-instruct"
+    # Free OpenRouter models (no credits used). The first is tried first; OpenRouter
+    # moves to the next one if it is rate-limited or down. Free models are limited by
+    # OpenRouter (about 20 requests a minute, and a daily cap), so a busy demo can
+    # still hit a limit; Disha then gives its built-in answer instead of an error.
+    openrouter_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    openrouter_fallback_models: str = "nvidia/nemotron-3.5-super-vl:free,meta/muse-ember-1.1:free"
+    openrouter_timeout_seconds: int = 25
+    # Free OpenRouter embedding model. Vercel has no Ollama, so passages also carry this
+    # vector (academic_knowledge_chunks.embedding_remote) and questions are embedded with it.
+    openrouter_embedding_model: str = "nvidia/nemotron-3.5-embed-1b:free"
+    openrouter_embedding_dimensions: int = 1024
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8001
     # Set MCP_URL to the reachable MCP endpoint; the local default is the MCP server above.
