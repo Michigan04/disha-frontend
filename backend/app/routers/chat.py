@@ -42,9 +42,9 @@ def classify_intent(question: str) -> str:
     return classify(question)
 
 
-async def load_chat_context(url: str, token: str, role: str, intent: str, question: str):
+async def load_chat_context(url: str, token: str, role: str, intent: str, question: str, term_context: str = ""):
     from ..services.mcp_client import load_chat_context as load
-    return await load(url, token, role, intent, question)
+    return await load(url, token, role, intent, question, term_context=term_context)
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -97,9 +97,28 @@ async def chat(body: schemas.ChatIn, user: m.User = Depends(current_user), token
         user_messages[:-1] if body.conversation_id is None else [],
     )
     history = conversation_history(conversation)
+    previous_user_question = next(
+        (
+            message["content"]
+            for message in reversed(history)
+            if message.get("role") == "user"
+        ),
+        "",
+    )
+
+    # Commit conversation setup and release the DB transaction
+    # before waiting for the LLM/MCP workflow.
+    db.commit()
 
     async def mcp_context_loader(intent: str) -> dict:
-        return await load_chat_context(settings.mcp_url, token or "", role, intent, question)
+        return await load_chat_context(
+            settings.mcp_url,
+            token or "",
+            role,
+            intent,
+            question,
+            term_context=previous_user_question,
+        )
 
     from ..services.chat_graph import ChatGraphError
     from ..services.mcp_client import MCPToolError

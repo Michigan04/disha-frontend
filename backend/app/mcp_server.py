@@ -17,7 +17,7 @@ from . import models as m
 from .config import get_settings
 from .database import SessionLocal
 from .security import decode_token
-from .services import records
+from .services import academic_retrieval, records
 from .services.chat_tools import (
     get_my_student_snapshot as student_snapshot,
     get_my_upcoming_meetings as upcoming_meetings,
@@ -100,6 +100,16 @@ def get_my_upcoming_meetings() -> list[dict]:
 def get_program_rules(level: str | None = None) -> dict:
     """Get current risk thresholds, OPPE threshold, grade points and academic milestones."""
     return _with_user(lambda db, _: program_rules(db, level))
+
+
+@mcp.tool(annotations={"readOnlyHint": True})
+def search_academic_knowledge(query: str, term_context: str = "") -> dict:
+    """Search active handbook and applicable term-scoped academic documents (students only)."""
+    return _with_user(
+        lambda db, user: academic_retrieval.search_academic_knowledge(
+            db, user, query, term_context
+        )
+    )
 
 
 @mcp.tool(annotations={"readOnlyHint": True})

@@ -28,6 +28,7 @@ def now_naive() -> datetime:
     """UTC without tzinfo, for the columns the DBML declares as plain `timestamp`."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
+from pgvector.sqlalchemy import Vector
 
 TZ = DateTime(timezone=True)
 UUID_PK = lambda: mapped_column(primary_key=True, default=uuid.uuid4)  # noqa: E731
@@ -687,3 +688,91 @@ class RiskSnapshot(Base):
     week: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     level: Mapped[RiskLevel] = mapped_column(pg_enum(RiskLevel, "risk_level"), primary_key=True)
     students: Mapped[int] = mapped_column(Integer)
+
+class AcademicDocument(Base, Timestamps):
+    """Metadata for an uploaded academic knowledge document.
+
+    Original PDFs are not retained. Extracted text lives in
+    AcademicKnowledgeChunk records.
+    """
+    __tablename__ = "academic_documents"
+    __table_args__ = (
+        Index("ix_academic_documents_status", "status"),
+        Index("ix_academic_documents_logical_document_id", "logical_document_id"),
+        Index("ix_academic_documents_sha256", "sha256"),
+        Index(
+            "uq_academic_documents_active_handbook",
+            "category",
+            unique=True,
+            postgresql_where=text(
+                "category = 'handbook' AND is_active IS TRUE AND archived_at IS NULL"
+            ),
+        ),
+        Index(
+            "uq_academic_documents_active_grading_term",
+            "academic_term",
+            unique=True,
+            postgresql_where=text(
+                "category = 'grading_policy' AND is_active IS TRUE AND archived_at IS NULL"
+            ),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = UUID_PK()
+    logical_document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("academic_documents.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(String(255))
+    filename: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    category: Mapped[str] = mapped_column(String(64), default="general")
+    academic_term: Mapped[str] = mapped_column(String(128), default="General")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    archived_at: Mapped[datetime | None] = mapped_column(TZ, nullable=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+    chunks: Mapped[list["AcademicKnowledgeChunk"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class AcademicKnowledgeChunk(Base):
+    """Page-aware extracted text and its Nomic embedding."""
+    __tablename__ = "academic_knowledge_chunks"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "chunk_index",
+            name="uq_academic_chunk_document_index",
+        ),
+        Index(
+            "ix_academic_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_academic_chunks_document_id", "document_id"),
+    )
+
+    id: Mapped[uuid.UUID] = UUID_PK()
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("academic_documents.id", ondelete="CASCADE")
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    page_start: Mapped[int] = mapped_column(Integer)
+    page_end: Mapped[int] = mapped_column(Integer)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(768))
+
+    document: Mapped["AcademicDocument"] = relationship(
+        back_populates="chunks"
+    )

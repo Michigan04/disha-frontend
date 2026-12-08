@@ -38,7 +38,7 @@ TAGS = [
     {"name": "Staff", "description": "At-risk students, assignments, interventions and case outcomes."},
     {"name": "Rules", "description": "Risk and milestone rules, with a preview before applying."},
     {"name": "Imports", "description": "CSV uploads: check, confirm, recalculate."},
-    {"name": "Admin", "description": "Users, audit log, settings and system jobs."},
+    {"name": "Admin", "description": "Academic knowledge documents, users, audit log, settings and system jobs."},
     {"name": "Chat", "description": "Ask Disha."},
     {"name": "System", "description": "Health check."},
 ]
