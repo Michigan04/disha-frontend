@@ -55,7 +55,7 @@ def _month(d) -> str:
 
 def freshness(db: Session) -> list[dict]:
     """When each kind of data was last loaded, read from the tables themselves."""
-    active = db.scalar(select(m.AcademicTerm).where(m.AcademicTerm.is_active))
+    active = records.active_term(db)
     term_order = select(m.AcademicTerm.name).order_by(m.AcademicTerm.start_date.desc()).limit(1)
     results = db.scalar(term_order.where(m.AcademicTerm.id.in_(select(m.CourseResult.academic_term_id))))
     regs = db.scalar(term_order.where(m.AcademicTerm.id.in_(select(m.Registration.academic_term_id))))
@@ -108,7 +108,6 @@ def build_bootstrap(db: Session, user: m.User) -> dict:
         "llmEnabled": bool(records.get_setting(db, "llm_enabled", True)),
         "shared": _shared(db),
         "lastRecalc": _last_recalc(db),
-        "riskTrend": risk.risk_trend(db),
         "freshness": freshness(db) if role == "admin" else [],
         "model": records.get_setting(db, "prediction_model", None),
         "aiSamples": records.get_setting(db, "ai_review_samples", []) if role == "admin" else [],
@@ -124,7 +123,7 @@ def build_bootstrap(db: Session, user: m.User) -> dict:
 def rule_history(db: Session, names: dict) -> list[dict]:
     return [{"version": r.version, "effective": r.effective, "at": r.created_at, "by": names.get(r.created_by, "System"),
              "summary": r.summary, "reason": r.reason}
-            for r in db.scalars(select(m.RuleVersion).order_by(m.RuleVersion.version)).all()]
+            for r in records.rule_versions(db)]
 
 
 @router.get("/students", summary="Students with their risk level, owner and main reason")

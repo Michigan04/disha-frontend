@@ -22,8 +22,29 @@ from ..services.chat_support import (
     save_chat_turn,
     support_signal_status,
 )
-from ..services.chat_graph import ChatGraphError, chat_graph, classify_intent
-from ..services.mcp_client import MCPToolError, load_chat_context
+
+# LangGraph and the MCP client take about 0.9 s to import, which is half of a cold
+# start on Vercel. Only a chat message needs them, so they load on first use and
+# every other endpoint starts without them.
+chat_graph = None  # the compiled graph, built on the first chat message
+
+
+def _chat_graph():
+    global chat_graph
+    if chat_graph is None:
+        from ..services.chat_graph import chat_graph as built
+        chat_graph = built
+    return chat_graph
+
+
+def classify_intent(question: str) -> str:
+    from ..services.chat_graph import classify_intent as classify
+    return classify(question)
+
+
+async def load_chat_context(url: str, token: str, role: str, intent: str, question: str):
+    from ..services.mcp_client import load_chat_context as load
+    return await load(url, token, role, intent, question)
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -80,8 +101,11 @@ async def chat(body: schemas.ChatIn, user: m.User = Depends(current_user), token
     async def mcp_context_loader(intent: str) -> dict:
         return await load_chat_context(settings.mcp_url, token or "", role, intent, question)
 
+    from ..services.chat_graph import ChatGraphError
+    from ..services.mcp_client import MCPToolError
+
     try:
-        result = await chat_graph.ainvoke({
+        result = await _chat_graph().ainvoke({
             "question": question,
             "history": history,
             "support_signal": support_signal,
