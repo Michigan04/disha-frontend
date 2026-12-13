@@ -493,7 +493,9 @@ async def index_academic_document(
         academic_term,
         exclude_id=existing.id if existing else None,
     )
-    if logical_document_id is None:
+    # A brand-new document starts its own version chain: its id is the chain id.
+    new_chain = logical_document_id is None
+    if new_chain:
         logical_document_id = uuid.uuid4()
 
     if is_retry_of_version:
@@ -524,7 +526,8 @@ async def index_academic_document(
             category=document_type,
             academic_term=academic_term,
             version=version,
-            logical_document_id=logical_document_id,
+            # None: the indexer makes the new document the root of its own chain.
+            logical_document_id=None if new_chain else logical_document_id,
             replace_document_id=replace_document_id,
         )
     except academic_indexer.DuplicateAcademicDocumentError as exc:
@@ -536,7 +539,9 @@ async def index_academic_document(
         failed = _failed_academic_pdf(db, sha256, logical_document_id)
         if failed is None:
             failed = m.AcademicDocument(
-                id=uuid.uuid4(),
+                # A failed first version is the root of its own chain, so it takes the
+                # chain id (the foreign key needs a row with that id).
+                id=logical_document_id if new_chain else uuid.uuid4(),
                 logical_document_id=logical_document_id,
                 title=title,
                 filename=filename,
