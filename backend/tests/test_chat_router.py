@@ -170,6 +170,7 @@ def test_chat_status_enables_openrouter_when_ollama_is_unset(monkeypatch):
     assert response.json() == {
         "live": True,
         "model": "openrouter/mistralai/mistral-small-3.2-24b-instruct",
+        "fallbacks": [],
     }
 
 
@@ -193,7 +194,11 @@ def test_chat_status_reports_ollama_as_primary_when_fallback_is_configured(monke
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    assert response.json() == {"live": True, "model": "llama3.1:8b"}
+    assert response.json() == {
+        "live": True,
+        "model": "llama3.1:8b",
+        "fallbacks": ["openrouter/mistralai/mistral-small-3.2-24b-instruct"],
+    }
 
 
 def test_chat_history_endpoint_returns_the_signed_in_users_conversations(monkeypatch):
