@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections.abc import Callable
 from typing import Literal, TypedDict
 
@@ -13,7 +14,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field, ValidationError
 from langgraph.graph import END, START, StateGraph
 
-from ..config import get_settings
+from ..config import cloud_providers, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ INTENTS = (
     "registration", "academic", "risk", "general", "out_of_scope",
 )
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 Intent = Literal[
     "support", "cgpa", "prediction", "terms", "oppe", "failed_course", "meetings",
     "registration", "academic", "risk", "general", "out_of_scope",
@@ -117,7 +119,9 @@ INTENT_PATTERNS = (
     ("academic", re.compile(
         r"\b(?:handbook|document|pdf|grading|assessment|weightages?|weightings?|evaluation|rubric|"
         r"marking|academic\s+(?:polic(?:y|ies)|guidelines?)|polic(?:y|ies)|"
-        r"guidelines?|syllabus|passing\s+criteria|degree\s+requirements)\b",
+        r"guidelines?|syllabus|passing\s+criteria|degree\s+requirements|formula)\b"
+        # "How is the final course score calculated?" asks for the grading rule.
+        r"|\b(?:score|grade|marks?)\b.{0,40}\b(?:calculated|computed|determined|worked\s+out)\b",
         re.IGNORECASE,
     )),
     ("risk", re.compile(
@@ -881,7 +885,7 @@ def _trim_lists(answer: dict) -> None:
             answer[key] = answer[key][:limit]
 
 
-def _generate_with_openrouter(state: ChatState) -> dict:
+def _generate_with_openrouter(state: ChatState, timeout: float | None = None) -> dict:
     settings = get_settings()
     api_key = settings.openrouter_api_key.get_secret_value().strip()
     if not api_key:
@@ -904,7 +908,7 @@ def _generate_with_openrouter(state: ChatState) -> dict:
                 "max_tokens": 900,
             },
             # Vercel stops the function at 60 s; leave time for the rest of the request.
-            timeout=getattr(settings, "openrouter_timeout_seconds", 25),
+            timeout=min(filter(None, [timeout, getattr(settings, "openrouter_timeout_seconds", 25)])),
         )
         response.raise_for_status()
         body = response.json()
@@ -925,11 +929,128 @@ def _generate_with_openrouter(state: ChatState) -> dict:
     }
 
 
+def _parse_json_answer(content: str, provider: str) -> dict:
+    # Some models wrap the JSON in a ```json fence.
+    content = re.sub(r"^```(?:json)?\s*|\s*```$", "", (content or "").strip())
+    try:
+        answer = json.loads(content)
+    except ValueError as exc:
+        raise ChatGraphError(f"{provider} did not give a usable reply.") from exc
+    if not isinstance(answer, dict):
+        raise ChatGraphError(f"{provider} did not give a usable reply.")
+    _trim_lists(answer)
+    return answer
+
+
+def _gemini_request(state: ChatState) -> dict:
+    """Gemini's native format: the system prompt goes in systemInstruction and the
+    assistant's turns use the role "model"."""
+    system, contents = [], []
+    for message in _chat_messages(state):
+        text = str(message.get("content", ""))
+        if message.get("role") == "system":
+            system.append(text)
+            continue
+        role = "model" if message.get("role") == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": text}]})
+    return {
+        "systemInstruction": {"parts": [{"text": "\n\n".join(system)}]},
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 2048,
+            # Short, direct answers: low thinking keeps Flash fast.
+            "thinkingConfig": {"thinkingLevel": "low"},
+        },
+    }
+
+
+def _generate_with_gemini(state: ChatState, timeout: float | None = None) -> dict:
+    settings = get_settings()
+    api_key = getattr(settings, "gemini_api_key", None)
+    api_key = api_key.get_secret_value().strip() if api_key else ""
+    if not api_key:
+        raise ChatGraphError("No language model is configured.")
+    primary = getattr(settings, "gemini_model", "gemini-3.5-flash")
+    fallback_setting = getattr(settings, "gemini_fallback_models", "")
+    models = list(dict.fromkeys(
+        [primary, *(name.strip() for name in fallback_setting.split(",") if name.strip())]
+    ))
+    per_model = getattr(settings, "gemini_timeout_seconds", 25)
+    deadline = time.monotonic() + (timeout or per_model * len(models))
+    payload = _gemini_request(state)
+    last_error: Exception | None = None
+    for model in models:
+        remaining = deadline - time.monotonic()
+        if remaining < 3:
+            break
+        endpoint = GEMINI_ENDPOINT.format(model=model)
+        try:
+            response = httpx.post(
+                endpoint,
+                headers={"x-goog-api-key": api_key},
+                json=payload,
+                timeout=min(per_model, remaining),
+            )
+            response.raise_for_status()
+            body = response.json()
+            parts = body["candidates"][0]["content"]["parts"]
+            content = "".join(
+                part.get("text", "") for part in parts if not part.get("thought")
+            )
+            answer = _parse_json_answer(content, "Gemini")
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, ChatGraphError) as exc:
+            # Rate limits (429) and brief outages are common on the free tier: try the
+            # next Gemini model before giving up on the provider.
+            logger.warning("Gemini model %s failed (%s)", model, type(exc).__name__)
+            last_error = exc
+            continue
+        return {
+            "response": answer,
+            "model_provider": "gemini",
+            "model_name": body.get("modelVersion") or model,
+            "model_endpoint": endpoint.split("?")[0],
+        }
+    raise ChatGraphError("Gemini did not give a usable reply.") from last_error
+
+
+CLOUD_GENERATORS = {
+    "openrouter": lambda state, timeout: _generate_with_openrouter(state, timeout=timeout),
+    "gemini": lambda state, timeout: _generate_with_gemini(state, timeout=timeout),
+}
+
+
+def _generate_with_cloud(state: ChatState) -> dict:
+    """Try each configured cloud provider in LLM_PROVIDER_ORDER until one answers.
+    One generation attempt shares a time budget so Vercel's 60 s limit is respected
+    even when the graph retries once."""
+    settings = get_settings()
+    providers = cloud_providers(settings)
+    if not providers:
+        raise ChatGraphError("No language model is configured.")
+    budget = float(getattr(settings, "llm_attempt_budget_seconds", 0) or 0) or None
+    deadline = time.monotonic() + budget if budget else None
+    errors = []
+    for name in providers:
+        timeout = None
+        if deadline is not None:
+            timeout = deadline - time.monotonic()
+            if timeout < 3:
+                break
+        try:
+            return CLOUD_GENERATORS[name](state, timeout)
+        except ChatGraphError as exc:
+            logger.warning("%s unavailable (%s); trying the next provider", name, exc)
+            errors.append(str(exc))
+    raise ChatGraphError(" ".join(errors) or "No language model gave a usable reply.")
+
+
 def _generate_with_ollama(state: ChatState) -> dict:
     settings = get_settings()
     if not settings.ollama_model:
-        return _generate_with_openrouter(state)
-    openrouter_api_key = settings.openrouter_api_key.get_secret_value().strip()
+        return _generate_with_cloud(state)
+    has_cloud = bool(cloud_providers(settings))
 
     payload = {
         "model": settings.ollama_model,
@@ -945,23 +1066,23 @@ def _generate_with_ollama(state: ChatState) -> dict:
         answer = json.loads(response.json()["message"]["content"])
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         # Ollama is not running or not reachable (always the case on Vercel): use
-        # OpenRouter when a key is set.
-        if openrouter_api_key:
-            logger.warning("Ollama unavailable (%s); using OpenRouter", type(exc).__name__)
-            return _generate_with_openrouter(state)
+        # the cloud providers when a key is set.
+        if has_cloud:
+            logger.warning("Ollama unavailable (%s); using cloud providers", type(exc).__name__)
+            return _generate_with_cloud(state)
         logger.exception("Ollama response handling failed")
         raise ChatGraphError(
             f"The language model did not give a usable reply (Ollama: {type(exc).__name__}: {exc})"
         ) from exc
     if not isinstance(answer, dict):
-        if openrouter_api_key:
-            return _generate_with_openrouter(state)
+        if has_cloud:
+            return _generate_with_cloud(state)
         raise ChatGraphError("The language model did not give a usable reply.")
     try:
         ChatAnswer.model_validate(answer)
     except ValidationError as exc:
-        if openrouter_api_key:
-            return _generate_with_openrouter(state)
+        if has_cloud:
+            return _generate_with_cloud(state)
         raise ChatGraphError(_validation_error_message(exc)) from exc
     return {
         "response": answer,

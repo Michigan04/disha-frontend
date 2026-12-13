@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from .. import schemas
-from ..config import get_settings
+from ..config import cloud_providers, get_settings
 from ..database import get_db
 from ..deps import current_user, oauth2
 from ..services import records
@@ -57,13 +57,15 @@ router = APIRouter(prefix="/api", tags=["Chat"])
 @router.get("/chat/status", summary="Whether live model chat is configured")
 def status(_: m.User = Depends(current_user), db: Session = Depends(get_db)):
     settings = get_settings()
-    openrouter_key = settings.openrouter_api_key.get_secret_value().strip()
-    model = settings.ollama_model or (
-        f"openrouter/{settings.openrouter_model}" if openrouter_key else None
-    )
+    names = {"openrouter": f"openrouter/{settings.openrouter_model}",
+             "gemini": f"gemini/{getattr(settings, 'gemini_model', '')}"}
+    providers = [names[name] for name in cloud_providers(settings)]
+    model = settings.ollama_model or (providers[0] if providers else None)
     return {
         "live": bool(model) and bool(records.get_setting(db, "llm_enabled", True)),
         "model": model,
+        # Tried in this order when the one before is rate-limited or down.
+        "fallbacks": providers[1:] if not settings.ollama_model else providers,
     }
 
 
@@ -90,8 +92,10 @@ async def chat(body: schemas.ChatIn, user: m.User = Depends(current_user), token
     scope_guardrail = classify_intent(question) == "out_of_scope"
     support_signal = record_chat_signals(db, user, question)
     if not scope_guardrail:
-        if not settings.ollama_model and not settings.openrouter_api_key.get_secret_value().strip():
-            raise HTTPException(503, "No language model is configured (set OLLAMA_MODEL or OPENROUTER_API_KEY).")
+        if not settings.ollama_model and not cloud_providers(settings):
+            raise HTTPException(
+                503, "No language model is configured (set OLLAMA_MODEL, OPENROUTER_API_KEY or GEMINI_API_KEY)."
+            )
         if not records.get_setting(db, "llm_enabled", True):
             raise HTTPException(503, "The language model is switched off by the administrator.")
 

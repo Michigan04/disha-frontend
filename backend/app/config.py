@@ -86,6 +86,20 @@ class Settings(BaseSettings):
     openrouter_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
     openrouter_fallback_models: str = "nvidia/nemotron-3.5-super-vl:free,meta/muse-ember-1.1:free"
     openrouter_timeout_seconds: int = 25
+    # Google Gemini (AI Studio key). Used as a second cloud provider for chat answers;
+    # embeddings stay on OpenRouter so stored passage vectors keep one vector space.
+    gemini_api_key: SecretStr = Field(default=SecretStr(""), repr=False)
+    # Flash-Lite answers in 2-3 s on the free tier; full Flash often took 30-60 s.
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_fallback_models: str = "gemini-3.1-flash-lite"
+    gemini_timeout_seconds: int = 15
+    # Cloud providers tried in order when Ollama is not used; providers without a key
+    # are skipped. Production (Vercel) prefers OpenRouter's free models and falls back
+    # to Gemini; local development prefers Gemini and falls back to OpenRouter.
+    llm_provider_order: str = "openrouter,gemini" if ON_VERCEL else "gemini,openrouter"
+    # Seconds one generation attempt may spend across all providers. The graph can
+    # retry once, and Vercel stops the function at 60 s, so keep two attempts under it.
+    llm_attempt_budget_seconds: int = 26 if ON_VERCEL else 60
     # Free OpenRouter embedding model. Vercel has no Ollama, so passages also carry this
     # vector (academic_knowledge_chunks.embedding_remote) and questions are embedded with it.
     openrouter_embedding_model: str = "nvidia/nemotron-3.5-embed-1b:free"
@@ -104,6 +118,27 @@ class Settings(BaseSettings):
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+def _secret(settings, name: str) -> str:
+    value = getattr(settings, name, None)
+    if value is None:
+        return ""
+    if isinstance(value, SecretStr):
+        value = value.get_secret_value()
+    return str(value).strip()
+
+
+def cloud_providers(settings) -> list[str]:
+    """Cloud chat providers that have a key, in the order to try them."""
+    keys = {"openrouter": _secret(settings, "openrouter_api_key"),
+            "gemini": _secret(settings, "gemini_api_key")}
+    default = "openrouter,gemini" if ON_VERCEL else "gemini,openrouter"
+    order = str(getattr(settings, "llm_provider_order", default) or default)
+    names = [name.strip().lower() for name in order.split(",") if name.strip()]
+    # A provider left out of the order is still used last when it has a key.
+    names += [name for name in keys if name not in names]
+    return [name for name in dict.fromkeys(names) if keys.get(name)]
 
 
 @lru_cache
