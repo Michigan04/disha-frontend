@@ -40,6 +40,7 @@ const starters = [
 ]
 
 const CONFIDENCE = { high: 'High confidence', medium: 'Medium confidence', low: 'Low confidence' }
+const PROVIDER_LABELS = { openrouter: 'OpenRouter', gemini: 'Gemini', ollama: 'Ollama' }
 
 function formatHistoryDate(value) {
   const date = new Date(value)
@@ -245,10 +246,13 @@ onMounted(async () => {
               <div class="meta">
                 <span class="chip" :class="{ ok: m.data.confidence === 'high', low: m.data.confidence === 'low', route: m.data.confidence === 'medium' }">{{ CONFIDENCE[m.data.confidence] }}</span>
                 <span v-if="m.data.sources.length" class="muted src">From {{ m.data.sources.map(formatSource).join(', ') }}</span>
+                <!-- View JSON toggle hidden for now.
                 <button type="button" class="json-toggle" :aria-expanded="m.showJson" @click="m.showJson = !m.showJson">
                   <Icon name="code" :size="16" /> {{ m.showJson ? 'Hide JSON' : 'View JSON' }}
                 </button>
+                -->
               </div>
+              <!-- Execution trace (debugging) hidden for now.
               <details v-if="m.data.execution" class="execution" open>
                 <summary>How this live answer was produced</summary>
                 <ol>
@@ -257,7 +261,7 @@ onMounted(async () => {
                   <li v-if="m.data.execution.model === 'Disha scope guardrail'">Disha's scope guardrail handled this response; no MCP or language model was called.</li>
                   <li v-else-if="m.data.execution.model === 'Disha registration clarification'">Disha asked a deterministic clarification; no MCP or language model was called.</li>
                   <li v-else-if="m.data.execution.model === 'Disha validated fallback'">The model response failed validation twice; Disha returned a checked fallback instead.</li>
-                  <li v-else><strong>{{ m.data.execution.provider === 'openrouter' ? 'OpenRouter' : 'Ollama' }}</strong> model <code>{{ m.data.execution.model }}</code> answered via <code>{{ m.data.execution.endpoint }}</code>.</li>
+                  <li v-else><strong>{{ PROVIDER_LABELS[m.data.execution.provider] ?? m.data.execution.provider }}</strong> model <code>{{ m.data.execution.model }}</code> answered via <code>{{ m.data.execution.endpoint }}</code>.</li>
                   <li v-if="m.data.execution.provider !== 'rules' || m.data.execution.fallback"><strong>LangGraph validated</strong> the response before display.</li>
                   <li v-if="m.data.execution.retry_count">LangGraph retried generation once before returning this answer.</li>
                   <li v-if="m.data.execution.staff_review_notified">A staff member was notified and can review this recent conversation.</li>
@@ -266,7 +270,8 @@ onMounted(async () => {
                   <li v-if="m.data.execution.support?.distress_escalated">Repeated academic-stress signals triggered an in-app staff notification; your message text was not shared.</li>
                 </ol>
               </details>
-              <JsonViewer v-if="m.showJson" :data="m.data" />
+              -->
+              <!-- <JsonViewer v-if="m.showJson" :data="m.data" /> -->
 
               <div v-if="m.data.follow_up_questions.length && i === messages.length - 1" class="follow">
                 <button v-for="f in m.data.follow_up_questions" :key="f" type="button" @click="send(f)">{{ f }}</button>
@@ -363,11 +368,11 @@ onMounted(async () => {
           <ol class="pipeline">
             <li><strong>LangGraph</strong> classifies your question and runs the steps in order.</li>
             <li><strong>MCP</strong> fetches only the Disha data allowed for your account.</li>
-            <li><strong>Ollama or OpenRouter</strong> writes an answer from that data.</li>
+            <li><strong>OpenRouter or Gemini</strong> (or a local Ollama model) writes an answer from that data.</li>
             <li><strong>LangGraph</strong> checks the response before the page displays it.</li>
           </ol>
           <p class="muted small">Disha declines quiz, exam, homework, and unrelated arithmetic solutions, while still answering Disha-related grade and CGPA calculations.</p>
-          <p class="muted small">{{ chatState.live ? 'After a successful live reply, expand “How this live answer was produced” under that answer to see the actual intent, tools, model, and endpoint.' : 'Built-in mode is active: no model, LangGraph, or MCP request is used for replies.' }}</p>
+          <p class="muted small">{{ chatState.live ? 'Live mode is on: replies come from the language model, checked by LangGraph.' : 'Built-in mode is active: no model, LangGraph, or MCP request is used for replies.' }}</p>
           <h3>Structured responses</h3>
           <p class="muted small">Each live reply follows this checked JSON shape:</p>
           <ul class="fields">
