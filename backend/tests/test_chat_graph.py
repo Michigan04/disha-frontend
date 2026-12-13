@@ -872,3 +872,17 @@ def test_named_course_assessment_breakdown_uses_snapshot_values():
     assert "predicted final score: 67.3" in text
     assert "CourseContent" in text
     assert response["escalate_to_human"] is False
+
+
+@pytest.mark.parametrize("question", [
+    "How is the final course score calculated for Statistics II?",
+    "How is the final score calculated in Statistics II?",
+    "What is the formula for the course grade in Python?",
+    "How are marks computed for Maths 1?",
+])
+def test_score_calculation_questions_search_grading_documents(question):
+    assert classify_intent(question) == "academic"
+
+
+def test_my_predicted_final_score_breakdown_is_still_a_prediction():
+    assert classify_intent("How is my predicted final score calculated from my marks?") == "prediction"
