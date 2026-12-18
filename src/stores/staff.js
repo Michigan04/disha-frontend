@@ -187,6 +187,18 @@ export const useStaffStore = defineStore('staff', {
       if ('active' in change) u.active = change.active
       return this.save(api.patch(`/admin/users/${id}`, change), { reference: true })
     },
+    /** Create a staff account (support staff / TA or course instructor). Throws with the server's message. */
+    async createUser(account) {
+      this.error = ''
+      const created = await api.post('/admin/users', account)
+      try {
+        await loadReference()
+        await this.load()
+      } catch (err) {
+        this.error = err.message
+      }
+      return created
+    },
   },
 })
 

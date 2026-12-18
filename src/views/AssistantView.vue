@@ -2,8 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useStudentStore } from '../stores/student'
-import { ask, buildContext, chatState, checkChatStatus, getChatConversation, getChatConversations, MCP_TOOL_LABELS, requestSupportContact, RESPONSE_SCHEMA } from '../services/chat'
-import JsonViewer from '../components/JsonViewer.vue'
+import { ask, buildContext, chatState, checkChatStatus, getChatConversation, getChatConversations, MCP_TOOL_LABELS, requestSupportContact } from '../services/chat'
 import Icon from '../components/Icon.vue'
 import AiMark from '../components/AiMark.vue'
 
@@ -15,7 +14,6 @@ const draft = ref('')
 const busy = ref(false)
 const thread = ref(null)
 const context = computed(() => buildContext(store))
-const showContext = ref(false)
 const conversationId = ref(null)
 const escalationStatus = ref(null)
 const supportRequestBusy = ref(false)
@@ -357,29 +355,8 @@ onMounted(async () => {
             <li><span class="muted">OPPEs</span>{{ context.student.oppe.length }} this term</li>
             <li><span class="muted">Next milestone</span>{{ context.student.next_milestone }}</li>
           </ul>
-          <button type="button" class="json-toggle" :aria-expanded="showContext" @click="showContext = !showContext">
-            <Icon name="code" :size="16" /> {{ showContext ? 'Hide' : 'View' }} the context sent with each question
-          </button>
-          <JsonViewer v-if="showContext" :data="context" class="ctx" />
         </section>
 
-        <section class="panel">
-          <h2>How a live answer works</h2>
-          <ol class="pipeline">
-            <li><strong>LangGraph</strong> classifies your question and runs the steps in order.</li>
-            <li><strong>MCP</strong> fetches only the Disha data allowed for your account.</li>
-            <li><strong>OpenRouter or Gemini</strong> (or a local Ollama model) writes an answer from that data.</li>
-            <li><strong>LangGraph</strong> checks the response before the page displays it.</li>
-          </ol>
-          <p class="muted small">Disha declines quiz, exam, homework, and unrelated arithmetic solutions, while still answering Disha-related grade and CGPA calculations.</p>
-          <p class="muted small">{{ chatState.live ? 'Live mode is on: replies come from the language model, checked by LangGraph.' : 'Built-in mode is active: no model, LangGraph, or MCP request is used for replies.' }}</p>
-          <h3>Structured responses</h3>
-          <p class="muted small">Each live reply follows this checked JSON shape:</p>
-          <ul class="fields">
-            <li v-for="(v, k) in RESPONSE_SCHEMA.properties" :key="k"><code>{{ k }}</code></li>
-          </ul>
-          <p class="muted small">MCP tools are read-only; they do not change academic records.</p>
-        </section>
       </aside>
     </div>
   </div>
@@ -578,24 +555,18 @@ onMounted(async () => {
   cursor: pointer;
 }
 
-.execution ol,
-.pipeline {
+.execution ol {
   margin: 8px 0 0;
   padding-left: 20px;
   color: var(--ink-2);
 }
 
-.execution li + li,
-.pipeline li + li {
+.execution li + li {
   margin-top: 5px;
 }
 
 .execution code {
   word-break: break-word;
-}
-
-.pipeline {
-  margin-bottom: 10px;
 }
 
 .src {
@@ -796,31 +767,9 @@ onMounted(async () => {
   font-size: 0.8125rem;
 }
 
-.ctx {
-  margin-top: 10px;
-  max-height: 320px;
-  overflow: auto;
-}
-
 .small {
   font-size: 0.9375rem;
   margin-top: 6px;
-}
-
-.fields {
-  list-style: none;
-  margin: 10px 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.fields code {
-  font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  background: var(--paper);
-  border-radius: 6px;
-  padding: 2px 8px;
 }
 
 @media (max-width: 1000px) {

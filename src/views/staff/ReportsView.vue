@@ -1,7 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useStaffStore } from '../../stores/staff'
-import { INTERVENTION_TYPES, OUTCOMES } from '../../data/actions'
 import Icon from '../../components/Icon.vue'
 import Kpi from '../../components/staff/Kpi.vue'
 import Donut from '../../components/staff/Donut.vue'
@@ -66,27 +65,12 @@ const termKpis = computed(() =>
 )
 const signedPts = (d) => (d > 0 ? `+${d} pts` : d < 0 ? `\u2212${-d} pts` : 'no change')
 
-// Outcome colours carry meaning: red escalated, mustard no response, blue under way, green resolved
-const OUTCOME_COLOR = { escalated: VIZ.critical, no_response: VIZ.warning, in_progress: VIZ.active, resolved: VIZ.good }
 const cohortPie = (c) => [
   { key: 'behind', label: 'Behind a milestone', value: c.behind, color: VIZ.critical },
   { key: 'risk', label: 'At risk', value: c.risk, color: VIZ.warning },
   { key: 'ok', label: 'On track', value: c.ok, color: VIZ.good },
 ]
 
-const byType = computed(() =>
-  Object.entries(INTERVENTION_TYPES).map(([key, t]) => {
-    const list = items.value.filter((i) => i.type === key)
-    return {
-      key,
-      label: t.label,
-      icon: t.icon,
-      n: list.length,
-      resolved: list.filter((i) => i.outcome === 'resolved').length,
-      parts: ['escalated', 'no_response', 'in_progress', 'resolved'].map((o) => ({ key: o, value: list.filter((i) => i.outcome === o).length, color: OUTCOME_COLOR[o], label: OUTCOMES[o].label })),
-    }
-  }),
-)
 const pctOf = (a, b) => (b ? Math.round((a / b) * 100) : 0)
 
 const REASON_LABEL = {
@@ -158,20 +142,6 @@ const cohorts = computed(() => {
         </ul>
         <p class="legend"><span><i class="sw high"></i>High</span><span><i class="sw low"></i>Low</span><span><i class="sw ok"></i>On track</span></p>
         <p class="note">Sep 2026 is today’s data; earlier terms are sample history.</p>
-      </section>
-
-      <section class="panel" aria-labelledby="type-h">
-        <div class="panel-head">
-          <h2 id="type-h">Outcomes by intervention type</h2>
-        </div>
-        <ul class="pies four">
-          <li v-for="t in byType" :key="t.key">
-            <Donut :parts="t.parts" :center="t.n ? `${pctOf(t.resolved, t.n)}%` : '–'" center-sub="resolved" :size="96" :thickness="22" :legend="false" />
-            <span class="pn"><Icon :name="t.icon" :size="15" /> {{ t.label }}</span>
-            <span class="muted num small">{{ t.n }} logged</span>
-          </li>
-        </ul>
-        <p class="legend"><span><i class="sw high"></i>Escalated</span><span><i class="sw low"></i>No response</span><span><i class="sw active"></i>In progress</span><span><i class="sw ok"></i>Resolved</span></p>
       </section>
 
       <section class="panel" aria-labelledby="why-h">
@@ -369,25 +339,8 @@ const cohorts = computed(() => {
   margin-bottom: 6px;
 }
 
-.pn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 500;
-}
-
-.pies.four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .pc strong {
   font-weight: 600;
-}
-
-@media (max-width: 560px) {
-  .pies.four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .legend span {
@@ -406,7 +359,6 @@ const cohorts = computed(() => {
 .sw.high { background: var(--viz-critical); }
 .sw.low { background: var(--viz-warning); }
 .sw.ok { background: var(--viz-good); }
-.sw.active { background: var(--viz-active); }
 
 .reasons {
   list-style: none;

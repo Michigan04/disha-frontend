@@ -682,6 +682,10 @@ def create_user(body: schemas.UserCreate, user: m.User = Depends(admin_only), db
     if db.scalar(select(m.User.id).where(func.lower(m.User.email) == email)):
         raise HTTPException(409, "An account with this email already exists.")
     course = db.scalar(select(m.Course).where(m.Course.slug == body.courseId)) if body.courseId else None
+    if body.courseId and course is None:
+        raise HTTPException(422, f"Unknown course: {body.courseId}")
+    if body.role == "instructor" and course is None:
+        raise HTTPException(422, "Choose the course this instructor teaches.")
     new = m.User(email=email, full_name=body.name.strip(), role=records.ROLE_IN[body.role], password_hash=store_password(body.password))
     new.staff_profile = m.StaffProfile(title=body.title, capacity=body.capacity, course_id=course.id if course else None)
     db.add(new)

@@ -4,6 +4,7 @@ import { useAuthStore } from '../../stores/auth'
 import { useStaffStore } from '../../stores/staff'
 import { PERMISSIONS } from '../../data/staff'
 import { ROLES } from '../../data/accounts'
+import { COURSES } from '../../data/courses'
 import { LEVEL_RULES } from '../../data/rules'
 import { formatDate } from '../../utils/dates'
 import Icon from '../../components/Icon.vue'
@@ -43,6 +44,51 @@ function reset() {
 }
 
 const ROLE_KEYS = Object.keys(ROLES)
+
+// Staff accounts are matched by id: the signed-in administrator cannot change their own.
+const isMe = (u) => u.id === auth.user?.id
+
+// New staff accounts (POST /admin/users). Administrators create support staff (TAs) and course instructors.
+const NEW_ROLES = ['support', 'instructor']
+const courseOptions = computed(() =>
+  Object.values(COURSES).sort((a, b) => (a.code || '').localeCompare(b.code || '')),
+)
+const blankAccount = () => ({ name: '', email: '', role: 'support', title: '', courseId: '', password: '' })
+const account = reactive(blankAccount())
+const creating = ref(false)
+const createError = ref('')
+const created = ref('')
+
+watch(() => account.role, (role) => {
+  if (role !== 'instructor') account.courseId = ''
+})
+
+async function createAccount() {
+  createError.value = ''
+  created.value = ''
+  if (account.role === 'instructor' && !account.courseId) {
+    createError.value = 'Choose the course this instructor teaches.'
+    return
+  }
+  creating.value = true
+  try {
+    const body = {
+      name: account.name.trim(),
+      email: account.email.trim(),
+      role: account.role,
+      password: account.password,
+      title: account.title.trim() || ROLES[account.role].label,
+      courseId: account.role === 'instructor' ? account.courseId : null,
+    }
+    const u = await staff.createUser(body)
+    created.value = `${u.name} can now sign in as ${ROLES[u.role].label.toLowerCase()} with ${u.email}.`
+    Object.assign(account, blankAccount())
+  } catch (err) {
+    createError.value = err.message
+  } finally {
+    creating.value = false
+  }
+}
 </script>
 
 <template>
@@ -198,16 +244,61 @@ const ROLE_KEYS = Object.keys(ROLES)
             <span class="u-main"><strong>{{ u.name }}</strong><span class="muted">{{ u.email }} · {{ u.title }}</span></span>
             <label>
               <span class="sr-only">Role for {{ u.name }}</span>
-              <select :value="u.role" :disabled="u.email === `${auth.user.staffId}@disha.demo`" @change="staff.setUser(u.email, { role: $event.target.value })">
+              <select :value="u.role" :disabled="isMe(u)" @change="staff.setUser(u.id, { role: $event.target.value })">
                 <option v-for="k in ROLE_KEYS.filter((x) => x !== 'student')" :key="k" :value="k">{{ ROLES[k].label }}</option>
               </select>
             </label>
-            <button type="button" class="btn quiet sm" :disabled="u.email === `${auth.user.staffId}@disha.demo`" @click="staff.setUser(u.email, { active: !u.active })">
+            <button type="button" class="btn quiet sm" :disabled="isMe(u)" @click="staff.setUser(u.id, { active: !u.active })">
               {{ u.active ? 'Deactivate' : 'Reactivate' }}
             </button>
           </li>
         </ul>
+        <p v-if="staff.error" class="err" role="alert"><Icon name="alert" :size="18" /> {{ staff.error }}</p>
         <p class="note">Every change here is saved in the audit log.</p>
+      </section>
+
+      <section class="panel users" aria-labelledby="new-user-h">
+        <div class="panel-head">
+          <h2 id="new-user-h">Create a staff account</h2>
+          <span class="muted small">Support staff (TA) or course instructor</span>
+        </div>
+        <p v-if="created" class="toast" role="status"><Icon name="check" :size="18" /> {{ created }}</p>
+        <form class="new-user" @submit.prevent="createAccount">
+          <label>
+            <span>Full name</span>
+            <input v-model="account.name" type="text" maxlength="255" required autocomplete="off" :disabled="creating" />
+          </label>
+          <label>
+            <span>Email</span>
+            <input v-model="account.email" type="email" maxlength="255" required autocomplete="off" :disabled="creating" />
+          </label>
+          <label>
+            <span>Role</span>
+            <select v-model="account.role" :disabled="creating">
+              <option v-for="k in NEW_ROLES" :key="k" :value="k">{{ ROLES[k].label }}</option>
+            </select>
+          </label>
+          <label v-if="account.role === 'instructor'">
+            <span>Course</span>
+            <select v-model="account.courseId" required :disabled="creating">
+              <option value="" disabled>Choose a course</option>
+              <option v-for="c in courseOptions" :key="c.id" :value="c.id">{{ c.code ? `${c.code} · ` : '' }}{{ c.name }}</option>
+            </select>
+          </label>
+          <label>
+            <span>Job title <span class="muted">(optional)</span></span>
+            <input v-model="account.title" type="text" maxlength="255" :placeholder="ROLES[account.role].label" :disabled="creating" />
+          </label>
+          <label>
+            <span>Temporary password</span>
+            <input v-model="account.password" type="password" minlength="6" required autocomplete="new-password" :disabled="creating" />
+          </label>
+          <div class="new-user-actions">
+            <button class="btn" type="submit" :disabled="creating"><Icon name="check" :size="18" /> {{ creating ? 'Creating…' : 'Create account' }}</button>
+          </div>
+        </form>
+        <p v-if="createError" class="err" role="alert"><Icon name="alert" :size="18" /> {{ createError }}</p>
+        <p class="note">Share the temporary password with the new staff member directly. The account appears in the list above.</p>
       </section>
     </template>
   </div>
@@ -593,6 +684,59 @@ const ROLE_KEYS = Object.keys(ROLES)
 .btn.sm {
   padding: 6px 12px;
   font-size: 0.875rem;
+}
+
+.new-user {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.new-user label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.new-user label .muted {
+  font-weight: 400;
+}
+
+.new-user input,
+.new-user select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--surface);
+  font-weight: 400;
+}
+
+.new-user-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.err {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--high-soft);
+  color: var(--high);
+}
+
+@media (max-width: 640px) {
+  .new-user {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 1000px) {

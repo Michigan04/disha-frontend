@@ -265,7 +265,6 @@ function cancel() {
 const JOB = { succeeded: { label: 'Succeeded', cls: 'ok' }, failed: { label: 'Failed', cls: 'high' }, pending: { label: 'Scheduled', cls: 'route' }, running: { label: 'Running', cls: 'low' } }
 
 // "81%" from 0.81
-const accuracyPct = computed(() => (staff.model?.accuracy != null ? Math.round(staff.model.accuracy * 100) : null))
 
 onMounted(loadAcademicDocuments)
 onBeforeUnmount(revokeAcademicObjectUrl)
@@ -556,25 +555,6 @@ onBeforeUnmount(revokeAcademicObjectUrl)
 
       <section class="panel" aria-labelledby="ai-h">
         <div class="panel-head"><h2 id="ai-h">AI components</h2></div>
-        <div class="model">
-          <div>
-            <strong>{{ staff.model?.name || 'Score prediction model' }}</strong>
-            <span class="muted">Version {{ staff.model?.version || 'unknown' }} · recorded with every risk assessment</span>
-          </div>
-          <div v-if="accuracyPct != null" class="acc" role="img" :aria-label="`${accuracyPct} percent accurate in ${staff.model.measuredOn}`">
-            <svg viewBox="0 0 36 36" width="56" height="56"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="5" /><circle cx="18" cy="18" r="15" fill="none" stroke="var(--ok)" stroke-width="5" stroke-dasharray="94.2" :stroke-dashoffset="94.2 * (1 - staff.model.accuracy)" transform="rotate(-90 18 18)" stroke-linecap="round" /></svg>
-            <span><b class="num">{{ accuracyPct }}%</b> right about pass or fail in {{ staff.model.measuredOn }}</span>
-          </div>
-        </div>
-        <div class="llm">
-          <div>
-            <strong>Language model for student messages</strong>
-            <span class="muted">{{ staff.llmEnabled ? 'On: students get plain-language guidance written by the model.' : 'Off: students see the rule-based reasons only.' }}</span>
-          </div>
-          <button type="button" role="switch" class="switch" :aria-checked="staff.llmEnabled" @click="staff.setLLM(!staff.llmEnabled)">
-            <span class="sr-only">Language model for student messages</span>
-          </button>
-        </div>
         <h3>Review a sample of messages</h3>
         <ul class="samples">
           <li v-for="m in staff.aiSamples" :key="m.id" :class="{ flagged: m.flagged }">
@@ -1097,82 +1077,6 @@ onBeforeUnmount(revokeAcademicObjectUrl)
   text-align: right;
 }
 
-.model,
-.llm {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 0;
-}
-
-.model > div:first-child,
-.llm > div:first-child {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.35;
-}
-
-.model strong,
-.llm strong {
-  font-weight: 600;
-}
-
-.model .muted,
-.llm .muted {
-  font-size: 0.875rem;
-}
-
-.llm {
-  border-top: 1px solid var(--line);
-}
-
-.acc {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.8125rem;
-  max-width: 190px;
-  line-height: 1.3;
-}
-
-.acc b {
-  font-size: 1rem;
-}
-
-.switch {
-  position: relative;
-  flex: none;
-  width: 52px;
-  height: 30px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--line-2);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.switch::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  transition: transform 0.15s;
-}
-
-.switch[aria-checked='true'] {
-  background: var(--ok);
-}
-
-.switch[aria-checked='true']::after {
-  transform: translateX(22px);
-}
-
 .panel h3 {
   font-size: 0.9375rem;
   margin: 14px 0 8px;
@@ -1252,10 +1156,6 @@ onBeforeUnmount(revokeAcademicObjectUrl)
   .when {
     grid-column: 2;
     text-align: left;
-  }
-  .model {
-    flex-direction: column;
-    align-items: flex-start;
   }
 }
 </style>

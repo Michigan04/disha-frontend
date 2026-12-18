@@ -6,16 +6,12 @@
 //   2. In parallel: reference data (courses, rules, staff directory, content), and
 //      the student's own record or the staff dashboard, plus today's meetings.
 // Afterwards it refreshes every 30 seconds while the tab is visible, and when the
-// tab comes back into view. Each refresh sends the last ETag, so when nothing has
-// changed the server answers 304 Not Modified and the page is not re-rendered.
-//
-// Warm start: the last copy of each of these responses is kept in local storage
-// (see api.js). On a reload with a full set of copies, the pages render from them at
-// once while the session check and a conditional refresh run in the background. A
-// rejected session still signs the user out (api.js whenSignedOut).
+// tab comes back into view. When a response is the same as the last one, the page
+// is not re-rendered (api.fresh compares the bodies). Nothing is kept in local
+// storage: every page load reads from the server.
 
 import { reactive } from 'vue'
-import { api, cachedCopy, updateSessionUser } from './api'
+import { api, updateSessionUser } from './api'
 import { applyReference } from '../data/reference'
 import { STAFF_EVENTS } from '../data/staff'
 import { useAuthStore } from '../stores/auth'
@@ -54,27 +50,6 @@ function tasks(onlyIfChanged) {
   return sources().map(([path, apply]) => pull(path, apply, onlyIfChanged))
 }
 
-/** Render from the saved copies when there is one for every source. */
-function warmStart() {
-  const list = sources().map(([path, apply]) => [cachedCopy(path), apply])
-  if (list.some(([data]) => data == null)) return false
-  try {
-    for (const [data, apply] of list) apply(data)
-    return true
-  } catch {
-    return false // an old copy that no longer fits: load from the server instead
-  }
-}
-
-async function revalidate() {
-  try {
-    await verifySession()
-    if (useAuthStore().user) await Promise.all(tasks(true))
-  } catch {
-    /* keep showing the saved copy; the next refresh retries */
-  }
-}
-
 async function verifySession() {
   const auth = useAuthStore()
   const me = await api.get('/auth/me')
@@ -90,12 +65,6 @@ export function ensureData() {
   const auth = useAuthStore()
   if (!auth.user || boot.ready) return Promise.resolve()
   if (inflight) return inflight
-  if (!verified && warmStart()) {
-    boot.ready = true
-    startLive()
-    revalidate()
-    return Promise.resolve()
-  }
   boot.loading = true
   boot.error = ''
   inflight = (async () => {

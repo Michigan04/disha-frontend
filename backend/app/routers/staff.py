@@ -3,13 +3,12 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import models as m
 from .. import schemas
-from ..cache import cached_json
 from ..database import get_db
 from ..deps import case_staff, require, staff_any
 from ..services import academics, records, risk, staffdata
@@ -95,10 +94,10 @@ def _last_recalc(db: Session):
 
 
 @router.get("/bootstrap", summary="Everything the staff portal shows, in one call")
-def bootstrap(request: Request, user: m.User = Depends(staff_any), db: Session = Depends(get_db)):
+def bootstrap(user: m.User = Depends(staff_any), db: Session = Depends(get_db)):
     """Students with their staff-only details, interventions, rules, imports, jobs and
-    (administrators only) the user list and audit log. Answers 304 when nothing changed."""
-    return cached_json(request, db, f"bootstrap:{user.id}", lambda: build_bootstrap(db, user))
+    (administrators only) the user list and audit log."""
+    return build_bootstrap(db, user)
 
 
 def build_bootstrap(db: Session, user: m.User) -> dict:

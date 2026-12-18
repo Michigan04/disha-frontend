@@ -1,6 +1,6 @@
 from urllib.parse import urlparse
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -46,34 +46,14 @@ def get_db():
         db.close()
 
 
-# ---------- Change counter ----------
-# Every commit that wrote something bumps data_version.version. GET responses put
-# it in their ETag (see cache.py), so the browser can ask "has anything changed?"
-# and get 304 Not Modified, at the cost of one tiny query.
+# ---------- Per-request memo ----------
+# services/records.py keeps small tables ("memo:" keys) for the length of one
+# request. A write may change them, so forget them after every flush.
+# (Responses are not cached across requests: on serverless instances the extra
+# version lookups cost more than they saved. Fast reads come from the indexes
+# instead; see alembic/versions/20261219_c3e7a1f0b912_read_path_indexes.py.)
 
 @event.listens_for(Session, "after_flush")
 def _flushed(session, _ctx):
-    session.info["changed"] = True
-    # Forget the per-request copies of small tables (services/records.py, "memo:").
     for key in [k for k in session.info if isinstance(k, str) and k.startswith("memo:")]:
         del session.info[key]
-
-
-@event.listens_for(Session, "do_orm_execute")
-def _bulk_dml(state):
-    if state.is_insert or state.is_update or state.is_delete:
-        state.session.info["changed"] = True
-
-
-@event.listens_for(Session, "before_commit")
-def _bump_version(session):
-    session.flush()
-    if session.info.pop("changed", False):
-        session.execute(text("INSERT INTO data_version (id, version) VALUES (1, 1) "
-                             "ON CONFLICT (id) DO UPDATE SET version = data_version.version + 1"))
-    session.info.pop("data_version", None)
-
-
-@event.listens_for(Session, "after_rollback")
-def _rolled_back(session):
-    session.info.pop("changed", None)

@@ -3,14 +3,14 @@
 
 const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 const KEY = 'disha.session'
-const CACHE_KEY = 'disha.cache'
+// Left over from the removed response cache: cleared once so old copies do not sit in storage.
+const OLD_CACHE_KEY = 'disha.cache'
 
 let token = null
 let onSignedOut = () => {}
-// Last response and its ETag per path, for conditional GETs (see api.fresh). Kept in
-// local storage too, so a reload or a new tab can show the last copy at once and only
-// pays for a 304 when nothing has changed.
-const copies = new Map()
+// The last response body per path for api.fresh, in memory only, so a background
+// refresh can tell whether anything changed without re-rendering the page.
+const lastBody = new Map()
 // Short-lived copies of plain GETs (see api.cached): { at, data } or { promise }.
 const recent = new Map()
 
@@ -84,47 +84,18 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/
 // The pages work with Date objects, so timestamps are turned into Dates as they arrive.
 const revive = (_, value) => (typeof value === 'string' && ISO_DATE.test(value) ? new Date(value) : value)
 
-// ---------- Cache ----------
-
-function loadCopies() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}', revive)
-    for (const [path, copy] of Object.entries(saved)) if (copy?.etag) copies.set(path, copy)
-  } catch {
-    /* storage unavailable or a corrupt value: start empty */
-  }
-}
-
-let saveTimer = null
-function persistCopies() {
-  // Batched: several responses usually arrive together.
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(copies)))
-    } catch {
-      /* over quota or unavailable: the in-memory copy still works for this visit */
-    }
-  }, 50)
-}
+// ---------- Change detection ----------
 
 function forgetCache() {
-  copies.clear()
+  lastBody.clear()
   recent.clear()
-  clearTimeout(saveTimer)
-  try {
-    localStorage.removeItem(CACHE_KEY)
-  } catch {
-    /* nothing to clear */
-  }
 }
 
-/** The last saved copy of a conditional GET, or null. Used to render before the network answers. */
-export function cachedCopy(path) {
-  return copies.get(path)?.data ?? null
+try {
+  localStorage.removeItem(OLD_CACHE_KEY)
+} catch {
+  /* storage unavailable: nothing to clear */
 }
-
-loadCopies()
 
 function messageFrom(detail, status) {
   if (typeof detail === 'string') return detail
@@ -133,18 +104,16 @@ function messageFrom(detail, status) {
   return status >= 500 ? 'The server had a problem. Try again in a minute.' : 'The request could not be completed.'
 }
 
-async function request(method, path, { body, form, raw, conditional } = {}) {
+async function request(method, path, { body, form, raw, track } = {}) {
   const headers = {}
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const copy = conditional ? copies.get(path) : null
-  if (copy) headers['If-None-Match'] = copy.etag
   let res
   try {
     res = await fetch(BASE + path, {
       method, headers, body: form || (body !== undefined ? JSON.stringify(body) : undefined),
-      // Conditional GETs manage their own copy, so skip the browser's HTTP cache.
-      cache: conditional ? 'no-store' : 'default',
+      // Live data is always read from the server.
+      cache: track ? 'no-store' : 'default',
     })
   } catch {
     throw new ApiError('The server could not be reached. Check that the backend is running.', 0)
@@ -153,9 +122,9 @@ async function request(method, path, { body, form, raw, conditional } = {}) {
     clearSession()
     onSignedOut()
   }
-  if (res.status === 304 && copy) return { data: copy.data, changed: false }
   if (raw && res.ok) return res.text()
   const text = await res.text()
+  const same = track && res.ok && lastBody.get(path) === text
   let data = null
   try {
     data = text ? JSON.parse(text, revive) : null
@@ -165,13 +134,9 @@ async function request(method, path, { body, form, raw, conditional } = {}) {
   if (!res.ok) throw new ApiError(messageFrom(data?.detail, res.status), res.status, data?.detail)
   // Any successful write may change what a short-lived GET copy says.
   if (method !== 'GET') recent.clear()
-  if (conditional) {
-    const etag = res.headers.get('ETag')
-    if (etag) {
-      copies.set(path, { etag, data })
-      persistCopies()
-    }
-    return { data, changed: true }
+  if (track) {
+    lastBody.set(path, text)
+    return { data, changed: !same }
   }
   return data
 }
@@ -197,8 +162,8 @@ function cached(path, ttl = 60_000) {
 
 export const api = {
   get: (path) => request('GET', path),
-  /** GET that sends the last ETag: { data, changed }. Unchanged data costs a 304 with no body. */
-  fresh: (path) => request('GET', path, { conditional: true }),
+  /** GET of live data: { data, changed }. `changed` is false when the body matches the last read of this path. */
+  fresh: (path) => request('GET', path, { track: true }),
   /** GET reused for `ttl` ms (default a minute); any POST, PUT or PATCH clears these copies. */
   cached,
   /** Drop the short-lived copy of one path (or all of them) so the next read goes to the server. */

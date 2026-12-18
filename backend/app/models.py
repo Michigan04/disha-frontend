@@ -205,7 +205,8 @@ class User(Base, Timestamps):
 
 class Student(Base, Timestamps):
     __tablename__ = "students"
-    __table_args__ = (Index("ix_students_assigned_staff", "assigned_staff_id", postgresql_using="hash"),)
+    __table_args__ = (Index("ix_students_assigned_staff", "assigned_staff_id", postgresql_using="hash"),
+                      Index("ix_students_created_identifier", "created_at", "student_identifier"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_identifier: Mapped[str] = mapped_column(String(32), unique=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), unique=True)
@@ -224,7 +225,8 @@ class Student(Base, Timestamps):
 
 class StudentAssignment(Base):
     __tablename__ = "student_assignments"
-    __table_args__ = (Index("ix_student_assignments_student_id", "student_id", postgresql_using="hash"), Index("ix_student_assignments_staff_user_id", "staff_user_id", postgresql_using="hash"),)
+    __table_args__ = (Index("ix_student_assignments_student_id", "student_id", postgresql_using="hash"), Index("ix_student_assignments_staff_user_id", "staff_user_id", postgresql_using="hash"),
+                      Index("ix_student_assignments_student_assigned", "student_id", "assigned_at"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     staff_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -404,7 +406,9 @@ class RiskFactor(Base):
 
 class Intervention(Base, Timestamps):
     __tablename__ = "interventions"
-    __table_args__ = (Index("ix_interventions_student_id", "student_id", postgresql_using="hash"),)
+    __table_args__ = (Index("ix_interventions_student_id", "student_id", postgresql_using="hash"),
+                      Index("ix_interventions_student_created", "student_id", "created_at"),
+                      Index("ix_interventions_status_created", "status", "created_at"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     staff_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
@@ -514,6 +518,7 @@ class AuditLog(Base):
 
 class DataImport(Base):
     __tablename__ = "data_imports"
+    __table_args__ = (Index("ix_data_imports_status_created", "status", "created_at"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     filename: Mapped[str] = mapped_column(String(255))
@@ -557,7 +562,8 @@ class AssessmentScore(Base):
     """In-term scores: weekly assignments (week 1..12) and quiz/OPPE/end-term (week 0)."""
     __tablename__ = "assessment_scores"
     __table_args__ = (UniqueConstraint("student_id", "course_id", "academic_term_id", "kind", "week", name="uq_assessment_score"),
-                      Index("ix_assessment_scores_term_kind_week", "academic_term_id", "kind", "week"),)
+                      Index("ix_assessment_scores_term_kind_week", "academic_term_id", "kind", "week"),
+                      Index("ix_assessment_scores_student_term", "student_id", "academic_term_id"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     student_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("students.id"))
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
@@ -570,7 +576,8 @@ class AssessmentScore(Base):
 
 class OppeExam(Base):
     __tablename__ = "oppe_exams"
-    __table_args__ = (UniqueConstraint("course_id", "academic_term_id", "title", name="uq_oppe_exam"),)
+    __table_args__ = (UniqueConstraint("course_id", "academic_term_id", "title", name="uq_oppe_exam"),
+                      Index("ix_oppe_exams_term_date", "academic_term_id", "exam_date"),)
     id: Mapped[uuid.UUID] = UUID_PK()
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"))
     academic_term_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("academic_terms.id"))
