@@ -242,12 +242,6 @@ async function createAccount() {
         <ul>
           <li v-for="u in staff.users" :key="u.email" :class="{ off: !u.active }">
             <span class="u-main"><strong>{{ u.name }}</strong><span class="muted">{{ u.email }} · {{ u.title }}</span></span>
-            <label>
-              <span class="sr-only">Role for {{ u.name }}</span>
-              <select :value="u.role" :disabled="isMe(u)" @change="staff.setUser(u.id, { role: $event.target.value })">
-                <option v-for="k in ROLE_KEYS.filter((x) => x !== 'student')" :key="k" :value="k">{{ ROLES[k].label }}</option>
-              </select>
-            </label>
             <button type="button" class="btn quiet sm" :disabled="isMe(u)" @click="staff.setUser(u.id, { active: !u.active })">
               {{ u.active ? 'Deactivate' : 'Reactivate' }}
             </button>
@@ -643,7 +637,7 @@ async function createAccount() {
 
 .users li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 0;
@@ -671,14 +665,6 @@ async function createAccount() {
 .u-main .muted {
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
-}
-
-.users select {
-  width: 100%;
-  padding: 7px 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 9px;
-  background: var(--surface);
 }
 
 .btn.sm {
@@ -756,9 +742,6 @@ async function createAccount() {
   }
   .users li {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .users label {
-    grid-column: 1;
   }
   .ms-row {
     grid-template-columns: 28px repeat(3, minmax(0, 1fr));
